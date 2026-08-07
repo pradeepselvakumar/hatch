@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Installs Hatch prerequisites on macOS, Debian/Ubuntu, Fedora, or Arch Linux.
+# Node.js and the Hatch CLI remain private to this signed-in user. VS Code and
+# Docker use their platform-supported installers, which may require sudo.
+set -euo pipefail
+
+repository_root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+hatch_home="${HATCH_HOME:-$HOME/.hatch}"
+node_home="$hatch_home/runtime/node"
+npm_prefix="$hatch_home/npm"
+
+command_exists() { command -v "$1" >/dev/null 2>&1; }
+need_sudo() { if ! command_exists sudo; then echo "sudo is required to install system packages." >&2; exit 1; fi; sudo -v; }
+
+node_platform() {
+  case "$(uname -s):$(uname -m)" in
+    Darwin:arm64) printf 'darwin-arm64' ;;
+    Darwin:x86_64) printf 'darwin-x64' ;;
+    Linux:x86_64) printf 'linux-x64' ;;
+    Linux:aarch64|Linux:arm64) printf 'linux-arm64' ;;
+    *) echo "Unsupported Node.js platform: $(uname -s) $(uname -m)" >&2; exit 1 ;;
+  esac
+}
+
+sha256() {
+  if command_exists sha256sum; then sha256sum "$1" | awk '{print $1}'
+  else shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
+
+install_user_node() {
+  if [ -x "$node_home/bin/node" ]; then return; fi
+  local platform manifest archive_name expected_hash version temporary archive extracted actual_hash
+  platform="$(node_platform)"
+  manifest="$(curl --fail --silent --show-error --location 'https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt')"
+  archive_name="$(printf '%s\n' "$manifest" | awk -v suffix="-$platform.tar.gz" '$2 ~ suffix"$" { print $2; exit }')"
+  expected_hash="$(printf '%s\n' "$manifest" | awk -v file="$archive_name" '$2 == file { print tolower($1); exit }')"
+  if [ -z "$archive_name" ] || [ -z "$expected_hash" ]; then echo "Could not find a Node.js 24 LTS archive for $platform." >&2; exit 1; fi
+  version="${archive_name#node-}"; version="${version%-${platform}.tar.gz}"
+  temporary="$(mktemp -d "${TMPDIR:-/tmp}/hatch-node.XXXXXX")"
+  archive="$temporary/$archive_name"
+  trap 'rm -rf "$temporary"' RETURN
+  echo "Installing private Node.js LTS for this user..."
+  curl --fail --silent --show-error --location "https://nodejs.org/dist/$version/$archive_name" --output "$archive"
+  actual_hash="$(sha256 "$archive")"
+  if [ "$actual_hash" != "$expected_hash" ]; then echo 'The downloaded Node.js archive did not match its published checksum.' >&2; exit 1; fi
+  tar -xzf "$archive" -C "$temporary"
+  extracted="$temporary/node-$version-$platform"
+  if [ ! -x "$extracted/bin/node" ]; then echo 'The Node.js archive did not contain the expected runtime.' >&2; exit 1; fi
+  mkdir -p "$(dirname "$node_home")"
+  mv "$extracted" "$node_home"
+  trap - RETURN
+  rm -rf "$temporary"
+}
+
+install_macos() {
+  if ! command_exists brew; then
+    echo 'Homebrew is required to install VS Code and Docker Desktop. Install it from https://brew.sh, then rerun this script.' >&2
+    exit 1
+  fi
+  command_exists code || brew install --cask visual-studio-code
+  command_exists docker || brew install --cask docker
+}
+
+install_debian() {
+  need_sudo
+  sudo apt-get update
+  sudo apt-get install -y ca-certificates curl gpg
+  if ! command_exists code; then
+    curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor | sudo tee /usr/share/keyrings/packages.microsoft.gpg >/dev/null
+    echo 'deb [arch=amd64,arm64,armhf signed-by=/usr/share/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main' | sudo tee /etc/apt/sources.list.d/vscode.list >/dev/null
+    sudo apt-get update
+    sudo apt-get install -y code
+  fi
+  if ! command_exists docker; then sudo apt-get install -y docker.io; fi
+  sudo usermod -aG docker "$USER"
+}
+
+install_fedora() {
+  need_sudo
+  command_exists docker || sudo dnf install -y moby-engine
+  if ! command_exists code; then
+    sudo rpm --import https://packages.microsoft.com/keys/microsoft.asc
+    sudo sh -c 'printf "[code]\\nname=Visual Studio Code\\nbaseurl=https://packages.microsoft.com/yumrepos/vscode\\nenabled=1\\nautorefresh=1\\ngpgcheck=1\\ngpgkey=https://packages.microsoft.com/keys/microsoft.asc\\n" > /etc/yum.repos.d/vscode.repo'
+    sudo dnf check-update || true
+    sudo dnf install -y code
+  fi
+  sudo usermod -aG docker "$USER"
+}
+
+install_arch() {
+  need_sudo
+  command_exists docker || sudo pacman -Sy --noconfirm docker
+  command_exists code || sudo pacman -S --noconfirm code
+  sudo usermod -aG docker "$USER"
+}
+
+create_desktop_shortcut() {
+  local desktop shortcut launcher
+  launcher="$hatch_home/launch-hatch-code.sh"
+  mkdir -p "$hatch_home"
+  printf '#!/usr/bin/env bash\nexport PATH=%q:$PATH\nexec %q "$@"\n' "$node_home/bin" "$npm_prefix/bin/hatch-code" > "$launcher"
+  chmod +x "$launcher"
+  if [ "$(uname -s)" = Darwin ]; then
+    desktop="$(osascript -e 'POSIX path of (path to desktop folder)' 2>/dev/null || printf '%s/Desktop/' "$HOME")"
+    shortcut="${desktop%/}/Hatch Code.command"
+    mkdir -p "${desktop%/}"
+    printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$launcher" > "$shortcut"
+    chmod +x "$shortcut"
+  else
+    desktop="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s/Desktop' "$HOME")"
+    shortcut="$desktop/Hatch Code.desktop"
+    mkdir -p "$desktop"
+    printf '[Desktop Entry]\nType=Application\nVersion=1.0\nName=Hatch Code\nComment=Open the isolated Hatch Code development environment\nExec=%s\nTerminal=false\nCategories=Development;Education;\n' "${launcher// /\\ }" > "$shortcut"
+    chmod +x "$shortcut"
+  fi
+}
+
+if ! command_exists curl; then
+  case "$(uname -s)" in
+    Linux)
+      need_sudo
+      if command_exists apt-get; then sudo apt-get update; sudo apt-get install -y curl
+      elif command_exists dnf; then sudo dnf install -y curl
+      elif command_exists pacman; then sudo pacman -Sy --noconfirm curl
+      else echo 'curl is required to download the private Node.js runtime.' >&2; exit 1
+      fi ;;
+    *) echo 'curl is required to download the private Node.js runtime.' >&2; exit 1 ;;
+  esac
+fi
+install_user_node
+export PATH="$node_home/bin:$npm_prefix/bin:$PATH"
+
+case "$(uname -s)" in
+  Darwin) install_macos ;;
+  Linux)
+    if command_exists apt-get; then install_debian
+    elif command_exists dnf; then install_fedora
+    elif command_exists pacman; then install_arch
+    else echo 'Unsupported Linux package manager. Install VS Code and Docker, then rerun this script.' >&2; exit 1
+    fi ;;
+  *) echo "Unsupported operating system: $(uname -s)" >&2; exit 1 ;;
+esac
+
+cd "$repository_root"
+"$node_home/bin/npm" install --global --prefix "$npm_prefix" ./cli
+"$npm_prefix/bin/hatch-code" setup
+create_desktop_shortcut
+
+if [ "$(uname -s)" = Linux ]; then
+  echo 'Hatch is configured. Log out and back in before using Docker without sudo, then start Docker with your distribution’s service manager.'
+else
+  echo 'Hatch is configured. Start Docker Desktop and complete its first-run setup before opening an assignment.'
+fi

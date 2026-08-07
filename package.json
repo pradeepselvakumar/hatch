@@ -1,0 +1,16 @@
+{
+  "name": "hatch-mvp",
+  "private": true,
+  "version": "0.3.0",
+  "workspaces": [
+    "cli",
+    "telemetry"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "release:build": "node ./release/build-release.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "@hatch/telemetry",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./src/client.js",
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=18" }
+}

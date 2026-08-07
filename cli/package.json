@@ -1,0 +1,9 @@
+{
+  "name": "@hatch/code",
+  "version": "0.3.0",
+  "description": "Hatch Code environment command line tool",
+  "type": "module",
+  "bin": { "hatch-code": "bin/hatch-code.js" },
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=18" }
+}

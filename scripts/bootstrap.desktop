@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install Hatch Code
+Comment=Install Hatch Code and its prerequisites
+Exec=sh -c 'exec "$(dirname "$1")/bootstrap.sh"' dummy %k
+Terminal=true
+Categories=Development;Education;
