@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hatch-code.example/language-catalog.schema.json",
+  "title": "Hatch Code language catalog",
+  "type": "object",
+  "required": ["defaults", "packs"],
+  "properties": {
+    "defaults": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "packs": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "type": "object",
+          "required": ["name", "extensions", "runtimeCommands"],
+          "properties": {
+            "name": { "type": "string" },
+            "extensions": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+            "runtimeCommands": {
+              "type": "array",
+              "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+            },
+            "toolchain": {
+              "type": "object",
+              "required": ["version", "artifacts"],
+              "properties": {
+                "version": { "type": "string" },
+                "artifacts": {
+                  "type": "object",
+                  "description": "Keys use Node platform-architecture names, such as win32-x64, darwin-arm64, and linux-x64.",
+                  "additionalProperties": {
+                    "type": "object",
+                    "required": ["url", "sha256", "executables", "binDirectories"],
+                    "properties": {
+                      "url": { "type": "string", "format": "uri" },
+                      "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+                      "stripComponents": { "type": "integer", "minimum": 0 },
+                      "executables": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+                      "binDirectories": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+                      "environment": { "type": "object", "additionalProperties": { "type": "string" } }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

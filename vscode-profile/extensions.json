@@ -1,10 +1,6 @@
 {
   "enabled": [
-    "ms-python.python",
-    "ms-vscode.cpptools",
-    "esbenp.prettier-vscode",
-    "ms-azuretools.vscode-docker",
-    "ms-vscode-remote.remote-containers"
+    "esbenp.prettier-vscode"
   ],
   "disabled": []
 }

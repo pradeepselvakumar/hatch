@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Installs Hatch prerequisites on macOS, Debian/Ubuntu, Fedora, or Arch Linux.
 # Node.js and the Hatch CLI remain private to this signed-in user. VS Code and
-# Docker use their platform-supported installers, which may require sudo.
+# VS Code uses its platform-supported installer, which may require sudo.
 set -euo pipefail
 
 repository_root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 hatch_home="${HATCH_HOME:-$HOME/.hatch}"
 node_home="$hatch_home/runtime/node"
+app_home="$hatch_home/app"
 npm_prefix="$hatch_home/npm"
 
 command_exists() { command -v "$1" >/dev/null 2>&1; }
@@ -55,11 +56,10 @@ install_user_node() {
 
 install_macos() {
   if ! command_exists brew; then
-    echo 'Homebrew is required to install VS Code and Docker Desktop. Install it from https://brew.sh, then rerun this script.' >&2
+    echo 'Homebrew is required to install VS Code. Install it from https://brew.sh, then rerun this script.' >&2
     exit 1
   fi
   command_exists code || brew install --cask visual-studio-code
-  command_exists docker || brew install --cask docker
 }
 
 install_debian() {
@@ -72,27 +72,35 @@ install_debian() {
     sudo apt-get update
     sudo apt-get install -y code
   fi
-  if ! command_exists docker; then sudo apt-get install -y docker.io; fi
-  sudo usermod -aG docker "$USER"
 }
 
 install_fedora() {
   need_sudo
-  command_exists docker || sudo dnf install -y moby-engine
   if ! command_exists code; then
     sudo rpm --import https://packages.microsoft.com/keys/microsoft.asc
     sudo sh -c 'printf "[code]\\nname=Visual Studio Code\\nbaseurl=https://packages.microsoft.com/yumrepos/vscode\\nenabled=1\\nautorefresh=1\\ngpgcheck=1\\ngpgkey=https://packages.microsoft.com/keys/microsoft.asc\\n" > /etc/yum.repos.d/vscode.repo'
     sudo dnf check-update || true
     sudo dnf install -y code
   fi
-  sudo usermod -aG docker "$USER"
 }
 
 install_arch() {
   need_sudo
-  command_exists docker || sudo pacman -Sy --noconfirm docker
   command_exists code || sudo pacman -S --noconfirm code
-  sudo usermod -aG docker "$USER"
+}
+
+install_hatch_application() {
+  local temporary_app="$hatch_home/app-installing"
+  if [ ! -d "$repository_root/cli" ] || [ ! -d "$repository_root/vscode-profile" ]; then
+    echo 'The extracted installer is incomplete: cli and vscode-profile are required.' >&2
+    exit 1
+  fi
+  rm -rf "$temporary_app"
+  mkdir -p "$temporary_app"
+  cp -R "$repository_root/cli" "$temporary_app/cli"
+  cp -R "$repository_root/vscode-profile" "$temporary_app/vscode-profile"
+  rm -rf "$app_home"
+  mv "$temporary_app" "$app_home"
 }
 
 create_desktop_shortcut() {
@@ -137,18 +145,15 @@ case "$(uname -s)" in
     if command_exists apt-get; then install_debian
     elif command_exists dnf; then install_fedora
     elif command_exists pacman; then install_arch
-    else echo 'Unsupported Linux package manager. Install VS Code and Docker, then rerun this script.' >&2; exit 1
+    else echo 'Unsupported Linux package manager. Install VS Code, then rerun this script.' >&2; exit 1
     fi ;;
   *) echo "Unsupported operating system: $(uname -s)" >&2; exit 1 ;;
 esac
 
-cd "$repository_root"
+install_hatch_application
+cd "$app_home"
 "$node_home/bin/npm" install --global --prefix "$npm_prefix" ./cli
 "$npm_prefix/bin/hatch-code" setup
 create_desktop_shortcut
 
-if [ "$(uname -s)" = Linux ]; then
-  echo 'Hatch is configured. Log out and back in before using Docker without sudo, then start Docker with your distribution’s service manager.'
-else
-  echo 'Hatch is configured. Start Docker Desktop and complete its first-run setup before opening an assignment.'
-fi
+echo 'Hatch Code is configured. Open any folder from the desktop shortcut or hatch-code command.'

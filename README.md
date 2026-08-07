@@ -1,107 +1,91 @@
-# Hatch
+# Hatch Code
 
-Hatch is a cross-platform starter kit for running course assignments in an
-isolated VS Code + Dev Container environment. It keeps the Hatch editor setup
-separate from a student's normal VS Code profile, provides the beginnings of a
-course CLI and API, and includes a consent-gated telemetry client.
+Hatch Code is a pre-configured Visual Studio Code environment for coursework, lecture exercises, and general programming. It uses its own settings and extensions, so it can be managed independently from a student's normal VS Code profile.
+
+Hatch does not own or modify project folders. Students can open any existing folder and organize their work however they choose.
 
 ## What is included
 
-- `cli/` — `hatch-code`, which creates a dedicated VS Code user-data and
-  extension directory, installs the approved extensions, and checks local
-  prerequisites.
-- `vscode-profile/` — the version-controlled policy for global Hatch VS Code
-  settings and extensions. `enabled` extensions are installed into the
-  dedicated profile; entries in `disabled` are removed from it.
-- `devcontainer/` — the repeatable Linux development container used by
-  assignments. It declares the in-container extensions separately from the
-  host profile.
-- `telemetry/` — a small, consent-gated client library that batches events for a separately deployed course service.
-## Prerequisites
+- `cli/` — the `hatch-code` launcher and profile manager.
+- `vscode-profile/` — managed settings, base extensions, and the language-pack catalog.
+- `scripts/` — per-user installers for Windows, macOS, and Linux.
+- `telemetry/` — a consent-gated client library for a separately deployed course service.
 
-Install Node.js 18 or later, Docker Desktop (or Docker Engine on Linux), and
-VS Code. Install the **Dev Containers** extension once, or let the Hatch setup
-install it. VS Code's `code` command must be on `PATH`; on macOS, run
-“Shell Command: Install 'code' command in PATH” from VS Code. On Windows, the
-installer normally adds `code.cmd`.
+Docker is not required. Language tools run on the host using user-account-wide runtimes.
 
-## Student installation
+## Installation
 
-Build and distribute the ZIP for each student platform; see [`release/README.md`](release/README.md). Students extract the ZIP to their Desktop, then double-click the one launcher at the top level:
+The student release includes one launcher:
 
 - Windows: `Install Hatch Code.cmd`
 - macOS: `Install Hatch Code.command`
-- Linux: `Install Hatch Code.desktop` (choose **Allow Launching** if prompted)
+- Linux: `Install Hatch Code.desktop`
 
-The launcher opens a terminal window, installs missing prerequisites, then creates the isolated Hatch Code VS Code profile.
+The installer provisions a private Node.js runtime for Hatch, copies its runtime files to `~/.hatch/app`, installs VS Code if needed, and creates a **Hatch Code** desktop shortcut. After installation succeeds, the downloaded ZIP and extracted installer directory can be deleted. It does not install Docker.
 
-## Build and deploy the Hatch VS Code setup
+For repository development, install Node.js 18 or later and VS Code, then run:
 
-From this repository, run:
-
-```bash
+`bash
 npm install -g ./cli
+hatch-code setup
+`
+
+## Using Hatch Code
+
+Start the editor from the desktop shortcut or run:
+
+`bash
 hatch-code
-```
+`
 
-`setup` makes an isolated profile at `~/.hatch/vscode` (or the location set in
-`HATCH_HOME`). It copies the global settings from
-[`vscode-profile/settings.json`](vscode-profile/settings.json) and installs
-only the extension IDs in [`vscode-profile/extensions.json`](vscode-profile/extensions.json).
-Because it passes both `--user-data-dir` and `--extensions-dir` to VS Code,
-This does not alter the user's personal VS Code extensions or settings. The
-same Node-based command works on Windows, macOS, and Linux.
+Open any existing folder without changing its contents:
 
-After the bootstrap launcher has completed, students start their customized editor simply by running:
+`bash
+hatch-code path/to/my-work
+`
 
-```bash
-hatch-code
-```
+The folder can contain assignments, lecture exercises, experiments, or any other student work. Hatch does not require a particular directory layout.
 
-On its first run, this command initializes the Hatch profile; later runs launch it immediately. `hatch-code setup` remains available when an instructor changes the profile configuration and wants to reinstall the approved extensions.
+## Language support
 
-To customize the deployment, edit those two profile files and run
-`hatch-code setup` again. Add an extension ID to `enabled` to install it; add
-one to `disabled` to uninstall it from the Hatch extension directory. This is
-an allow-list-style profile: normal VS Code extensions are not inherited.
+Language packs are enabled once per Hatch installation and apply to every folder:
 
-## Creating and opening an assignment
+`bash
+hatch-code list-langs
+hatch-code add-lang python
+hatch-code add-lang java
+hatch-code remove-lang java
+hatch-code doctor
+`
 
-Place an assignment under `assignments/<assignment-name>/`, copy the shared
-`devcontainer/` folder into `assignments/<assignment-name>/.devcontainer/`,
-then open the folder with the Hatch profile:
+JavaScript/TypeScript is enabled by default and uses Hatch's private Node.js runtime. The bundled Python pack pins CPython 3.14.6 standalone artifacts for Windows x64/ARM64, macOS Intel/Apple Silicon, and Linux x64/ARM64. The bundled C/C++ pack accepts only `g++` and pins GCC 16.1/WinLibs for Windows x64; use `-std=c++23` for C++23 or `-std=c++26` for GCC's experimental C++26 mode. On macOS, Linux, and Windows ARM64 it uses an existing `g++` because GCC publishes no equivalent portable native binary. The Java pack pins Temurin JDK 26.0.2 for Windows x64, macOS Intel/Apple Silicon, and Linux x64/ARM64; Windows ARM64 uses an existing JDK. A language pack first accepts a compatible runtime on `PATH`. If none is found and the catalog defines an artifact for the current platform, Hatch downloads it, verifies its SHA-256 checksum, and installs it under `~/.hatch/toolchains` without changing the system installation.
 
-```bash
-hatch-code open <assignment-name>
-```
+Use an independently maintained HTTPS catalog:
 
-When VS Code asks, select **Reopen in Container**. Docker builds the container
-from `devcontainer/Dockerfile`, mounts the assignment as `/workspace`, and
-installs the in-container extensions declared in `devcontainer.json`.
+`bash
+hatch-code catalog https://example.edu/hatch/languages.json
+hatch-code catalog
+hatch-code catalog --reset
+`
 
-The MVP currently reserves `login`, `list`, `clone`, `test`, and `submit` for
-the course service; they are not implemented yet.
+Remote catalogs are validated and cached for offline use. The optional `HATCH_LANGUAGE_CATALOG_URL` environment variable overrides the saved URL. See the [bundled catalog](vscode-profile/languages.json), the [catalog settings reference](vscode-profile/README.md), and the machine-readable [JSON Schema](vscode-profile/language-catalog.schema.json). Catalogs contain data only; Hatch never executes installer commands from them.
 
-## MVP validation
+Enabled languages are stored at `~/.hatch/config/languages.json`, the catalog selection at `~/.hatch/config/catalog.json`, and managed runtimes at `~/.hatch/toolchains`.
 
-The original MVP brief was a sound outline, with these adjustments reflected
-in this implementation:
+## Isolation model
 
-- Dev Container extension configuration now uses the current
-  `customizations.vscode` form.
-- A Dev Container controls the container editor only; a separate VS Code
-  profile is needed to guarantee host-level settings and extensions.
-- “Disabled” extensions can be guaranteed only inside Hatch's isolated
-  extension directory, not inside the student's unrelated VS Code profile.
-- Authentication, assignment retrieval, submissions, and any telemetry
-  collection policy remain product decisions, rather than being falsely
-  presented as complete in the MVP.
-## Uninstall Hatch Code
+Hatch launches VS Code with private locations:
 
-Run the following command to remove Hatch Code's isolated VS Code profile, desktop shortcut, and globally installed CLI:
+- user data: `~/.hatch/vscode/user-data`
+- extensions: `~/.hatch/vscode/extensions`
+- language selection: `~/.hatch/config/languages.json`
 
-```bash
+This isolates settings and extensions from normal VS Code. Hatch currently uses the installed VS Code executable; it does not bundle a separate editor binary.
+
+## Uninstall
+
+`bash
 hatch-code --uninstall
-```
+`
 
-It intentionally leaves VS Code, Node.js, Docker, assignments, and Docker data unchanged.
+Uninstall removes Hatch's private profile, managed toolchains, language selection, desktop shortcut, CLI, and private Node runtime. It leaves VS Code, user workspaces, and system-installed language runtimes unchanged.

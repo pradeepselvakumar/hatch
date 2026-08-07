@@ -17,3 +17,16 @@ Each ZIP contains the complete Hatch Code setup plus one student-facing launcher
 | Windows | `Install Hatch Code.cmd` |
 | macOS | `Install Hatch Code.command` |
 | Linux | `Install Hatch Code.desktop` |
+
+The archives intentionally contain only installation/runtime artifacts:
+
+- the platform's root installer launcher;
+- the bootstrap script or scripts used by that launcher;
+- the Hatch CLI runtime (`cli/bin`, `cli/lib`, and `cli/package.json`); and
+- the runtime profile files (`settings.json`, `extensions.json`, and `languages.json`).
+
+Repository documentation, schemas, tests, telemetry source, Git metadata, and
+bootstrap scripts for other platforms are not included. The bootstrap copies
+the CLI and runtime profile to `~/.hatch/app` before installing the command, so
+the downloaded ZIP and its extracted directory can be deleted after a
+successful installation.

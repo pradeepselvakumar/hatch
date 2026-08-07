@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { constants } from 'node:fs';
-import { cp, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,13 +138,27 @@ const distRoot = join(here, 'dist');
 const releaseName = `Hatch-Code-${targetNames.get(target)}`;
 const stagingRoot = join(distRoot, releaseName);
 const archivePath = join(distRoot, `${releaseName}.zip`);
-const releaseItems = ['assignments', 'cli', 'devcontainer', 'scripts', 'telemetry', 'vscode-profile', '.gitignore', 'README.md'];
+const commonReleaseFiles = [
+  'cli/bin/hatch-code.js',
+  'cli/lib/language-manager.js',
+  'cli/package.json',
+  'vscode-profile/extensions.json',
+  'vscode-profile/languages.json',
+  'vscode-profile/settings.json',
+];
+const platformReleaseFiles = {
+  windows: ['scripts/bootstrap.cmd', 'scripts/bootstrap.ps1'],
+  macos: ['scripts/bootstrap.sh'],
+  linux: ['scripts/bootstrap.sh'],
+};
 
 await rm(stagingRoot, { recursive: true, force: true });
 await rm(archivePath, { force: true });
 await mkdir(stagingRoot, { recursive: true });
-for (const item of releaseItems) {
-  await cp(join(repositoryRoot, item), join(stagingRoot, item), { recursive: true });
+for (const item of [...commonReleaseFiles, ...platformReleaseFiles[target]]) {
+  const destination = join(stagingRoot, item);
+  await mkdir(dirname(destination), { recursive: true });
+  await copyFile(join(repositoryRoot, item), destination);
 }
 
 const launchers = {
@@ -158,10 +172,10 @@ await writeFile(join(stagingRoot, launcherName), launcherContents, { mode: 0o755
 const executableFiles = new Set();
 if (target === 'macos') {
   executableFiles.add('Install Hatch Code.command');
-  executableFiles.add('scripts/bootstrap.command');
   executableFiles.add('scripts/bootstrap.sh');
 }
 if (target === 'linux') executableFiles.add('Install Hatch Code.desktop');
 
 await createZip(stagingRoot, archivePath, (name, originalMode) => executableFiles.has(name) ? 0o755 : originalMode);
+await rm(stagingRoot, { recursive: true, force: true });
 console.log(`Created ${archivePath}`);

@@ -10,9 +10,8 @@ $ErrorActionPreference = 'Stop'
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 $HatchHome = if ($env:HATCH_HOME) { $env:HATCH_HOME } else { Join-Path $HOME '.hatch' }
 $NodeHome = Join-Path $HatchHome 'runtime\node'
+$AppHome = Join-Path $HatchHome 'app'
 $UserCodeBin = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin'
-$UserDockerBin = Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\resources\bin'
-$SharedDocker = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
 
 function Test-Command([string]$Name) {
   return $null -ne (Get-Command $Name -ErrorAction SilentlyContinue)
@@ -73,15 +72,20 @@ function Install-UserNode {
   Add-UserPath $NodeHome
 }
 
-function Get-DockerDesktopShortcutPath {
-  $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
-  return Join-Path $desktop 'Docker Desktop.lnk'
-}
+function Install-HatchApplication {
+  $sourceCli = Join-Path $RepositoryRoot 'cli'
+  $sourceProfile = Join-Path $RepositoryRoot 'vscode-profile'
+  if (-not (Test-Path -LiteralPath $sourceCli) -or -not (Test-Path -LiteralPath $sourceProfile)) {
+    throw 'The extracted installer is incomplete: cli and vscode-profile are required.'
+  }
 
-function Remove-DockerDesktopShortcutIfCreated([bool]$ShortcutExistedBeforeBootstrap) {
-  if ($ShortcutExistedBeforeBootstrap) { return }
-  $shortcut = Get-DockerDesktopShortcutPath
-  if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
+  $temporaryApp = Join-Path $HatchHome 'app-installing'
+  Remove-Item -LiteralPath $temporaryApp -Recurse -Force -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Path $temporaryApp -Force | Out-Null
+  Copy-Item -LiteralPath $sourceCli -Destination (Join-Path $temporaryApp 'cli') -Recurse
+  Copy-Item -LiteralPath $sourceProfile -Destination (Join-Path $temporaryApp 'vscode-profile') -Recurse
+  Remove-Item -LiteralPath $AppHome -Recurse -Force -ErrorAction SilentlyContinue
+  Move-Item -LiteralPath $temporaryApp -Destination $AppHome
 }
 
 function New-HatchDesktopShortcut {
@@ -102,7 +106,7 @@ shell.Run """" & "$launcher" & """", 0, False
   $shortcut = $shell.CreateShortcut((Join-Path $desktop 'Hatch Code.lnk'))
   $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
   $shortcut.Arguments = '"' + $hiddenLauncher + '"'
-  $shortcut.WorkingDirectory = $RepositoryRoot
+  $shortcut.WorkingDirectory = $HatchHome
   $shortcut.Description = 'Open the isolated Hatch Code development environment'
   $codeIcon = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\Code.exe'
   if (Test-Path -LiteralPath $codeIcon) { $shortcut.IconLocation = "$codeIcon,0" }
@@ -114,25 +118,13 @@ if (-not (Test-Command 'winget')) {
 }
 
 Install-UserNode
-$dockerShortcutExistedBeforeBootstrap = Test-Path -LiteralPath (Get-DockerDesktopShortcutPath)
 if (-not (Test-Path -LiteralPath (Join-Path $UserCodeBin 'code.cmd'))) {
   Install-WingetPackage 'Microsoft.VisualStudioCode' 'Visual Studio Code'
 }
 Add-UserPath $UserCodeBin
 
-if (-not (Test-Path -LiteralPath (Join-Path $UserDockerBin 'docker.exe'))) {
-  if (Test-Path -LiteralPath $SharedDocker) {
-    throw 'Docker Desktop is installed for all Windows users. Hatch will not use or modify shared Docker. Ask the device administrator to remove that installation, then rerun this script to install Docker Desktop for this user only.'
-  }
-  Install-WingetPackage 'Docker.DockerDesktop' 'Docker Desktop' -ExtraArgs @('--override', 'install --user --quiet') -InstallerControlsScope
-}
-Add-UserPath $UserDockerBin
-Remove-DockerDesktopShortcutIfCreated $dockerShortcutExistedBeforeBootstrap
-if (-not (Test-Path -LiteralPath (Join-Path $UserDockerBin 'docker.exe'))) {
-  throw 'Docker Desktop was not installed in the current user profile. Re-run the installer and select the per-user / WSL 2 installation mode.'
-}
-
-Push-Location $RepositoryRoot
+Install-HatchApplication
+Push-Location $AppHome
 try {
   npm install --global ./cli
   $npmPrefix = (& npm prefix --global).Trim()
@@ -145,4 +137,4 @@ try {
   Pop-Location
 }
 
-Write-Host 'Hatch is configured for the current Windows user. Start Docker Desktop and complete its first-run setup before opening an assignment.'
+Write-Host 'Hatch Code is configured for the current Windows user. Open any folder from the desktop shortcut or hatch-code command.'

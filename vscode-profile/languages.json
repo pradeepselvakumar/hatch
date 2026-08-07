@@ -1,0 +1,222 @@
+{
+  "defaults": [
+    "javascript"
+  ],
+  "packs": {
+    "javascript": {
+      "name": "JavaScript / TypeScript",
+      "extensions": [
+        "esbenp.prettier-vscode"
+      ],
+      "runtimeCommands": [
+        [
+          "node"
+        ]
+      ]
+    },
+    "python": {
+      "name": "Python",
+      "extensions": [
+        "ms-python.python"
+      ],
+      "runtimeCommands": [
+        [
+          "python3",
+          "python"
+        ]
+      ],
+      "toolchain": {
+        "version": "3.14.6+20260728",
+        "artifacts": {
+          "win32-x64": {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-3.14.6%2B20260728-x86_64-pc-windows-msvc-install_only.tar.gz",
+            "sha256": "daf2b7e973cd19a2ffe14a0e9f78ccc0834b970f2b426c57bcf4e71738a18dd6",
+            "stripComponents": 1,
+            "executables": [
+              "python.exe"
+            ],
+            "binDirectories": [
+              "."
+            ]
+          },
+          "win32-arm64": {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-3.14.6%2B20260728-aarch64-pc-windows-msvc-install_only.tar.gz",
+            "sha256": "9f63e15c4c036cec9a6223a3c071198018b0cd98980bc7053d4992341dbdbd68",
+            "stripComponents": 1,
+            "executables": [
+              "python.exe"
+            ],
+            "binDirectories": [
+              "."
+            ]
+          },
+          "darwin-x64": {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-3.14.6%2B20260728-x86_64-apple-darwin-install_only.tar.gz",
+            "sha256": "26e384a6000a2c6e7484bca9c6441553c0c9f701c87dcd2e632d994edd000e9c",
+            "stripComponents": 1,
+            "executables": [
+              "bin/python3"
+            ],
+            "binDirectories": [
+              "bin"
+            ]
+          },
+          "darwin-arm64": {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-3.14.6%2B20260728-aarch64-apple-darwin-install_only.tar.gz",
+            "sha256": "1c7e8db27d1f5c029c232406103b7216baaa8a32a900a64f6dee20f8eaaca1af",
+            "stripComponents": 1,
+            "executables": [
+              "bin/python3"
+            ],
+            "binDirectories": [
+              "bin"
+            ]
+          },
+          "linux-x64": {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-3.14.6%2B20260728-x86_64-unknown-linux-gnu-install_only.tar.gz",
+            "sha256": "b1ff3bb3ca58e2af9f1cb2be63cd9ef00a6f60ed50bba77bab189a9a3df13675",
+            "stripComponents": 1,
+            "executables": [
+              "bin/python3"
+            ],
+            "binDirectories": [
+              "bin"
+            ]
+          },
+          "linux-arm64": {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-3.14.6%2B20260728-aarch64-unknown-linux-gnu-install_only.tar.gz",
+            "sha256": "1001d13aaccbb3d1a855ec450e0f058f6501259011b74d5b1d086441b21c0dbe",
+            "stripComponents": 1,
+            "executables": [
+              "bin/python3"
+            ],
+            "binDirectories": [
+              "bin"
+            ]
+          }
+        }
+      }
+    },
+    "cpp": {
+      "name": "C / C++",
+      "extensions": [
+        "ms-vscode.cpptools"
+      ],
+      "runtimeCommands": [
+        [
+          "g++"
+        ]
+      ],
+      "toolchain": {
+        "version": "16.1.0-winlibs-r3",
+        "artifacts": {
+          "win32-x64": {
+            "url": "https://github.com/brechtsanders/winlibs_mingw/releases/download/16.1.0posix-14.0.0-ucrt-r3/winlibs-x86_64-posix-seh-gcc-16.1.0-mingw-w64ucrt-14.0.0-r3.zip",
+            "sha256": "4273565109cd8ab8ecef1b0dc2a56fd7f5c7ee0885840a1c011b9325160ec0c3",
+            "stripComponents": 1,
+            "executables": [
+              "bin/g++.exe"
+            ],
+            "binDirectories": [
+              "bin"
+            ]
+          }
+        }
+      }
+    },
+    "java": {
+      "name": "Java",
+      "extensions": [
+        "redhat.java"
+      ],
+      "runtimeCommands": [
+        [
+          "java"
+        ],
+        [
+          "javac"
+        ]
+      ],
+      "toolchain": {
+        "version": "26.0.2+10",
+        "artifacts": {
+          "win32-x64": {
+            "url": "https://github.com/adoptium/temurin26-binaries/releases/download/jdk-26.0.2%2B10/OpenJDK26U-jdk_x64_windows_hotspot_26.0.2_10.zip",
+            "sha256": "0b532502e29a5d2babe608069f6df2423ae5e1aa714b715b560217cf8c6ce8ff",
+            "stripComponents": 1,
+            "executables": [
+              "bin/java.exe",
+              "bin/javac.exe"
+            ],
+            "binDirectories": [
+              "bin"
+            ],
+            "environment": {
+              "JAVA_HOME": "${toolchainRoot}"
+            }
+          },
+          "darwin-x64": {
+            "url": "https://github.com/adoptium/temurin26-binaries/releases/download/jdk-26.0.2%2B10/OpenJDK26U-jdk_x64_mac_hotspot_26.0.2_10.tar.gz",
+            "sha256": "def6874a01072031c2c850b03b4d29d4e97772af7cc2f564f6fae03f98eb6ea9",
+            "stripComponents": 1,
+            "executables": [
+              "Contents/Home/bin/java",
+              "Contents/Home/bin/javac"
+            ],
+            "binDirectories": [
+              "Contents/Home/bin"
+            ],
+            "environment": {
+              "JAVA_HOME": "${toolchainRoot}/Contents/Home"
+            }
+          },
+          "darwin-arm64": {
+            "url": "https://github.com/adoptium/temurin26-binaries/releases/download/jdk-26.0.2%2B10/OpenJDK26U-jdk_aarch64_mac_hotspot_26.0.2_10.tar.gz",
+            "sha256": "4c9255ed5a9fa84ad6e25675bac6ba6a4906fc7878169d7369a1424157b50256",
+            "stripComponents": 1,
+            "executables": [
+              "Contents/Home/bin/java",
+              "Contents/Home/bin/javac"
+            ],
+            "binDirectories": [
+              "Contents/Home/bin"
+            ],
+            "environment": {
+              "JAVA_HOME": "${toolchainRoot}/Contents/Home"
+            }
+          },
+          "linux-x64": {
+            "url": "https://github.com/adoptium/temurin26-binaries/releases/download/jdk-26.0.2%2B10/OpenJDK26U-jdk_x64_linux_hotspot_26.0.2_10.tar.gz",
+            "sha256": "56f768372f6ca1e2eb4c5f46b78f627949e8dcfe9c9723926cf45a45faf35802",
+            "stripComponents": 1,
+            "executables": [
+              "bin/java",
+              "bin/javac"
+            ],
+            "binDirectories": [
+              "bin"
+            ],
+            "environment": {
+              "JAVA_HOME": "${toolchainRoot}"
+            }
+          },
+          "linux-arm64": {
+            "url": "https://github.com/adoptium/temurin26-binaries/releases/download/jdk-26.0.2%2B10/OpenJDK26U-jdk_aarch64_linux_hotspot_26.0.2_10.tar.gz",
+            "sha256": "f82aeb1d5b0ddb93d3bd81c20948bc560c0758993157202424c17e805e2effbb",
+            "stripComponents": 1,
+            "executables": [
+              "bin/java",
+              "bin/javac"
+            ],
+            "binDirectories": [
+              "bin"
+            ],
+            "environment": {
+              "JAVA_HOME": "${toolchainRoot}"
+            }
+          }
+        }
+      }
+    }
+  }
+}
