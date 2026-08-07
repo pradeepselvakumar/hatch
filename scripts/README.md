@@ -17,7 +17,7 @@ can be deleted after installation succeeds.
 
 All platforms install a private Node.js runtime, Hatch CLI, desktop launcher, VS Code user-data directory, extensions, settings, and language selection under the signed-in user's `~/.hatch` directory. VS Code is installed through the platform-supported installer if it is missing.
 
-Docker is not installed or required. Language catalogs can define checksum-pinned runtime archives. When a compatible system runtime is absent, Hatch installs the configured artifact under `~/.hatch/toolchains` without administrator access.
+Language catalogs can define checksum-pinned runtime archives. When a compatible system runtime is absent, Hatch installs the configured artifact under `~/.hatch/toolchains` without administrator access.
 
 Windows installs VS Code per-user with winget. macOS uses the Homebrew VS Code cask. Linux supports apt, dnf, and pacman; installing VS Code may require administrator permission.
 

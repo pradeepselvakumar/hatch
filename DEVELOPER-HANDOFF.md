@@ -4,7 +4,7 @@ This document describes the user-wide Hatch environment introduced in version **
 
 ## Purpose
 
-Hatch Code is a student-facing launcher for an isolated Visual Studio Code profile. It opens arbitrary user-owned folders and provides language support once per user account. It does not own assignments, inject files into workspaces, require Docker, or contain the separate Hatch backend/course service.
+Hatch Code is a student-facing launcher for an isolated Visual Studio Code profile. It opens arbitrary user-owned folders and provides language support once per user account. It does not own assignments, inject files into workspaces, or contain the separate Hatch backend/course service.
 
 ## Repository map
 
@@ -46,7 +46,7 @@ Passing a folder positionally must never write into the target folder.
 
 ## Bootstrap behavior
 
-The bootstrap downloads a checksum-verified private Node 24 LTS runtime under `~/.hatch`, installs VS Code if missing, installs the CLI, synchronizes the default profile, and creates a desktop shortcut. Docker is not installed.
+The bootstrap downloads a checksum-verified private Node 24 LTS runtime under `~/.hatch`, installs VS Code if missing, installs the CLI, synchronizes the default profile, and creates a desktop shortcut.
 
 Windows uses winget for a per-user VS Code installation. macOS uses Homebrew's VS Code cask. Linux supports apt, dnf, and pacman and may require administrator permission for VS Code.
 

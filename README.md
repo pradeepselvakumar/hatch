@@ -11,7 +11,7 @@ Hatch does not own or modify project folders. Students can open any existing fol
 - `scripts/` — per-user installers for Windows, macOS, and Linux.
 - `telemetry/` — a consent-gated client library for a separately deployed course service.
 
-Docker is not required. Language tools run on the host using user-account-wide runtimes.
+Language tools run on the host using user-account-wide runtimes.
 
 ## Installation
 
@@ -21,7 +21,7 @@ The student release includes one launcher:
 - macOS: `Install Hatch Code.command`
 - Linux: `Install Hatch Code.desktop`
 
-The installer provisions a private Node.js runtime for Hatch, copies its runtime files to `~/.hatch/app`, installs VS Code if needed, and creates a **Hatch Code** desktop shortcut. After installation succeeds, the downloaded ZIP and extracted installer directory can be deleted. It does not install Docker.
+The installer provisions a private Node.js runtime for Hatch, copies its runtime files to `~/.hatch/app`, installs VS Code if needed, and creates a **Hatch Code** desktop shortcut. After installation succeeds, the downloaded ZIP and extracted installer directory can be deleted.
 
 For repository development, install Node.js 18 or later and VS Code, then run:
 

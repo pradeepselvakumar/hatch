@@ -27,7 +27,7 @@ A language pack may install Hatch-private editor extensions and a checksum-verif
 
 ## Environment model
 
-Docker is not a prerequisite. The default environment runs directly on the host with Hatch-private configuration. Containerized execution may be added later as an optional course or workspace feature when an exact Linux environment is genuinely required.
+The default environment runs directly on the host with Hatch-private configuration.
 
 ## Student workflow
 
