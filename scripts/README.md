@@ -15,10 +15,10 @@ can be deleted after installation succeeds.
 
 ## Installed components
 
-All platforms install a private Node.js runtime, Hatch CLI, desktop launcher, VS Code user-data directory, extensions, settings, and language selection under the signed-in user's `~/.hatch` directory. VS Code is installed through the platform-supported installer if it is missing.
+All platforms install a private Node.js runtime, Hatch CLI, desktop launcher, VS Code user-data directory, extensions, settings, and language selection under the signed-in user's `~/.hatch` directory. Git and VS Code are installed through the platform-supported installer if either is missing.
 
 Language catalogs can define checksum-pinned runtime archives. When a compatible system runtime is absent, Hatch installs the configured artifact under `~/.hatch/toolchains` without administrator access.
 
-Windows installs VS Code per-user with winget. macOS uses the Homebrew VS Code cask. Linux supports apt, dnf, and pacman; installing VS Code may require administrator permission.
+Windows installs Git and VS Code per-user with winget. macOS uses Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman; installing Git or VS Code may require administrator permission.
 
-`hatch-code --uninstall` removes Hatch-owned files and leaves VS Code, user workspaces, and system-installed language runtimes in place.
+`hatch-code --uninstall` removes Hatch-owned files and leaves Git, VS Code, user workspaces, and system-installed language runtimes in place.

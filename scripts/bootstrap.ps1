@@ -12,6 +12,7 @@ $HatchHome = if ($env:HATCH_HOME) { $env:HATCH_HOME } else { Join-Path $HOME '.h
 $NodeHome = Join-Path $HatchHome 'runtime\node'
 $AppHome = Join-Path $HatchHome 'app'
 $UserCodeBin = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin'
+$UserGitBin = Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd'
 
 function Test-Command([string]$Name) {
   return $null -ne (Get-Command $Name -ErrorAction SilentlyContinue)
@@ -118,6 +119,10 @@ if (-not (Test-Command 'winget')) {
 }
 
 Install-UserNode
+if (-not (Test-Command 'git')) {
+  Install-WingetPackage 'Git.Git' 'Git'
+}
+Add-UserPath $UserGitBin
 if (-not (Test-Path -LiteralPath (Join-Path $UserCodeBin 'code.cmd'))) {
   Install-WingetPackage 'Microsoft.VisualStudioCode' 'Visual Studio Code'
 }

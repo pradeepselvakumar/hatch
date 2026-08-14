@@ -21,7 +21,7 @@ The student release includes one launcher:
 - macOS: `Install Hatch Code.command`
 - Linux: `Install Hatch Code.desktop`
 
-The installer provisions a private Node.js runtime for Hatch, copies its runtime files to `~/.hatch/app`, installs VS Code if needed, and creates a **Hatch Code** desktop shortcut. After installation succeeds, the downloaded ZIP and extracted installer directory can be deleted.
+The installer provisions a private Node.js runtime for Hatch, copies its runtime files to `~/.hatch/app`, installs Git and VS Code if needed, and creates a **Hatch Code** desktop shortcut. After installation succeeds, the downloaded ZIP and extracted installer directory can be deleted.
 
 For repository development, install Node.js 18 or later and VS Code, then run:
 
@@ -88,4 +88,4 @@ This isolates settings and extensions from normal VS Code. Hatch currently uses 
 hatch-code --uninstall
 `
 
-Uninstall removes Hatch's private profile, managed toolchains, language selection, desktop shortcut, CLI, and private Node runtime. It leaves VS Code, user workspaces, and system-installed language runtimes unchanged.
+Uninstall removes Hatch's private profile, managed toolchains, language selection, desktop shortcut, CLI, and private Node runtime. It leaves Git, VS Code, user workspaces, and system-installed language runtimes unchanged.

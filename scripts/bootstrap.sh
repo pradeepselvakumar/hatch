@@ -11,6 +11,7 @@ app_home="$hatch_home/app"
 npm_prefix="$hatch_home/npm"
 
 command_exists() { command -v "$1" >/dev/null 2>&1; }
+git_exists() { command_exists git && git --version >/dev/null 2>&1; }
 need_sudo() { if ! command_exists sudo; then echo "sudo is required to install system packages." >&2; exit 1; fi; sudo -v; }
 
 node_platform() {
@@ -56,9 +57,10 @@ install_user_node() {
 
 install_macos() {
   if ! command_exists brew; then
-    echo 'Homebrew is required to install VS Code. Install it from https://brew.sh, then rerun this script.' >&2
+    echo 'Homebrew is required to install Git and VS Code. Install it from https://brew.sh, then rerun this script.' >&2
     exit 1
   fi
+  git_exists || brew install git
   command_exists code || brew install --cask visual-studio-code
 }
 
@@ -66,6 +68,7 @@ install_debian() {
   need_sudo
   sudo apt-get update
   sudo apt-get install -y ca-certificates curl gpg
+  git_exists || sudo apt-get install -y git
   if ! command_exists code; then
     curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor | sudo tee /usr/share/keyrings/packages.microsoft.gpg >/dev/null
     echo 'deb [arch=amd64,arm64,armhf signed-by=/usr/share/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main' | sudo tee /etc/apt/sources.list.d/vscode.list >/dev/null
@@ -76,6 +79,7 @@ install_debian() {
 
 install_fedora() {
   need_sudo
+  git_exists || sudo dnf install -y git
   if ! command_exists code; then
     sudo rpm --import https://packages.microsoft.com/keys/microsoft.asc
     sudo sh -c 'printf "[code]\\nname=Visual Studio Code\\nbaseurl=https://packages.microsoft.com/yumrepos/vscode\\nenabled=1\\nautorefresh=1\\ngpgcheck=1\\ngpgkey=https://packages.microsoft.com/keys/microsoft.asc\\n" > /etc/yum.repos.d/vscode.repo'
@@ -86,6 +90,7 @@ install_fedora() {
 
 install_arch() {
   need_sudo
+  git_exists || sudo pacman -S --noconfirm git
   command_exists code || sudo pacman -S --noconfirm code
 }
 

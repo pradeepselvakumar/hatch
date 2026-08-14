@@ -46,13 +46,13 @@ Passing a folder positionally must never write into the target folder.
 
 ## Bootstrap behavior
 
-The bootstrap downloads a checksum-verified private Node 24 LTS runtime under `~/.hatch`, installs VS Code if missing, installs the CLI, synchronizes the default profile, and creates a desktop shortcut.
+The bootstrap downloads a checksum-verified private Node 24 LTS runtime under `~/.hatch`, installs Git and VS Code if missing, installs the CLI, synchronizes the default profile, and creates a desktop shortcut.
 
-Windows uses winget for a per-user VS Code installation. macOS uses Homebrew's VS Code cask. Linux supports apt, dnf, and pacman and may require administrator permission for VS Code.
+Windows uses winget for per-user Git and VS Code installations. macOS uses Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman and may require administrator permission for Git or VS Code.
 
 ## Uninstall semantics
 
-Uninstall removes Hatch's private runtime, profile, extensions, configuration, CLI, and shortcut. It leaves VS Code, all user workspace folders, and system-installed language runtimes unchanged.
+Uninstall removes Hatch's private runtime, profile, extensions, configuration, CLI, and shortcut. It leaves Git, VS Code, all user workspace folders, and system-installed language runtimes unchanged.
 
 ## Releases and validation
 
