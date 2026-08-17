@@ -21,4 +21,4 @@ Language catalogs can define checksum-pinned runtime archives. When a compatible
 
 Windows installs Git and VS Code per-user with winget. macOS uses Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman; installing Git or VS Code may require administrator permission.
 
-`hatch-code --uninstall` removes Hatch-owned files and leaves Git, VS Code, user workspaces, and system-installed language runtimes in place.
+`hatch-code uninstall` removes Hatch-owned files and its desktop shortcut, then removes the installer-added private runtime PATH entry on Windows. It leaves Git, VS Code, user workspaces, and system-installed language runtimes in place. The `--uninstall` alias remains available.

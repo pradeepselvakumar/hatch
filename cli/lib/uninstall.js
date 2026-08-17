@@ -1,0 +1,99 @@
+import { rm, rmdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+export function hatchOwnedPaths(hatchHome) {
+  return [
+    'vscode',
+    'config',
+    'cache',
+    'toolchains',
+    'tmp',
+    'app',
+    'app-installing',
+    'runtime',
+    'npm',
+    'launch-hatch-code.vbs',
+    'launch-hatch-code.log',
+    'launch-hatch-code.sh',
+  ].map(name => join(hatchHome, name));
+}
+
+export function withoutPathEntry(value, entry, platform = process.platform) {
+  if (!value) return '';
+  const normalize = item => item.trim().replace(/^"|"$/g, '').replace(/[\\/]+$/, '');
+  const target = normalize(entry);
+  return value
+    .split(platform === 'win32' ? ';' : ':')
+    .filter(item => item && (platform === 'win32' ? normalize(item).toLowerCase() !== target.toLowerCase() : normalize(item) !== target))
+    .join(platform === 'win32' ? ';' : ':');
+}
+
+function desktopLookup(platform) {
+  if (platform === 'win32') return ['powershell.exe', ['-NoProfile', '-Command', '[Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)']];
+  if (platform === 'darwin') return ['osascript', ['-e', 'POSIX path of (path to desktop folder)']];
+  return ['xdg-user-dir', ['DESKTOP']];
+}
+
+export async function removeDesktopShortcuts({
+  platform = process.platform,
+  homeDirectory = homedir(),
+  resolvedDesktop,
+} = {}) {
+  const name = platform === 'win32' ? 'Hatch Code.lnk' : platform === 'darwin' ? 'Hatch Code.command' : 'Hatch Code.desktop';
+  const candidates = [join(homeDirectory, 'Desktop', name)];
+  let desktop = resolvedDesktop;
+  if (desktop === undefined) {
+    const lookup = desktopLookup(platform);
+    const result = spawnSync(lookup[0], lookup[1], { encoding: 'utf8', windowsHide: true });
+    if (!result.error && result.status === 0) desktop = result.stdout.trim();
+  }
+  if (desktop) candidates.push(join(desktop, name));
+  for (const shortcut of new Set(candidates)) await rm(shortcut, { force: true });
+}
+
+export function removeWindowsUserPath(entry) {
+  const script = [
+    "$path = [Environment]::GetEnvironmentVariable('Path', 'User')",
+    "if ([string]::IsNullOrEmpty($path)) { exit 0 }",
+    "$target = $env:HATCH_UNINSTALL_PATH_ENTRY.Trim().TrimEnd('\\')",
+    "$entries = @($path -split ';' | Where-Object { $_ -and $_.Trim().Trim([char]34).TrimEnd('\\') -ine $target })",
+    "[Environment]::SetEnvironmentVariable('Path', ($entries -join ';'), 'User')",
+  ].join('; ');
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', script], {
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...process.env, HATCH_UNINSTALL_PATH_ENTRY: entry },
+  });
+  if (result.error || result.status !== 0) throw new Error(`Could not remove the Hatch runtime from the user PATH. ${result.stderr || result.error?.message || ''}`.trim());
+}
+
+export async function removeHatchFiles(hatchHome) {
+  for (const target of hatchOwnedPaths(hatchHome)) await rm(target, { recursive: true, force: true });
+  try { await rmdir(hatchHome); }
+  catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTEMPTY') throw error; }
+}
+
+export function scheduleWindowsCleanup(hatchHome, processId = process.pid) {
+  const script = [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    'Wait-Process -Id ([int]$env:HATCH_UNINSTALL_PROCESS_ID)',
+    '$targets = $env:HATCH_UNINSTALL_TARGETS | ConvertFrom-Json',
+    'foreach ($target in $targets) { Remove-Item -LiteralPath $target -Recurse -Force }',
+    'Remove-Item -LiteralPath $env:HATCH_UNINSTALL_HOME -Force',
+  ].join('; ');
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const startScript = `Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-EncodedCommand', '${encoded}')`;
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', startScript], {
+    encoding: 'utf8',
+    windowsHide: true,
+    env: {
+      ...process.env,
+      HATCH_UNINSTALL_PROCESS_ID: String(processId),
+      HATCH_UNINSTALL_TARGETS: JSON.stringify(hatchOwnedPaths(hatchHome)),
+      HATCH_UNINSTALL_HOME: hatchHome,
+    },
+  });
+  if (result.error || result.status !== 0) throw new Error(`Could not schedule removal of the Hatch runtime. ${result.stderr || result.error?.message || ''}`.trim());
+}

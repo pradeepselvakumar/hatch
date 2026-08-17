@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { prependPath } from '../lib/language-manager.js';
+import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = resolve(here, '../bin/hatch-code.js');
@@ -34,6 +35,75 @@ test('preserves Windows Path casing when prepending toolchain directories', () =
   const environment = { Path: 'C:\\Windows\\System32' };
   prependPath(environment, ['C:\\Hatch\\bin'], 'win32');
   assert.deepEqual(environment, { Path: 'C:\\Hatch\\bin;C:\\Windows\\System32' });
+});
+
+test('removes Hatch from Windows PATH without changing other entries', () => {
+  const value = 'C:\\Tools;C:\\Users\\student\\.hatch\\runtime\\node\\;C:\\Windows\\System32';
+  assert.equal(withoutPathEntry(value, 'C:\\Users\\student\\.hatch\\runtime\\node', 'win32'), 'C:\\Tools;C:\\Windows\\System32');
+});
+
+test('removes desktop shortcuts from default and redirected desktops', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-uninstall-shortcuts-'));
+  try {
+    const home = join(temporary, 'home');
+    const redirectedDesktop = join(temporary, 'redirected desktop');
+    const shortcuts = [join(home, 'Desktop', 'Hatch Code.lnk'), join(redirectedDesktop, 'Hatch Code.lnk')];
+    for (const shortcut of shortcuts) {
+      await mkdir(dirname(shortcut), { recursive: true });
+      await writeFile(shortcut, 'shortcut');
+    }
+    await removeDesktopShortcuts({ platform: 'win32', homeDirectory: home, resolvedDesktop: redirectedDesktop });
+    for (const shortcut of shortcuts) await assert.rejects(stat(shortcut), { code: 'ENOENT' });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('removes every Hatch-owned path but preserves unrelated files in a custom home', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-uninstall-files-'));
+  try {
+    const hatchHome = join(temporary, 'custom hatch home');
+    for (const target of hatchOwnedPaths(hatchHome)) {
+      if (target.endsWith('.vbs') || target.endsWith('.log') || target.endsWith('.sh')) {
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, 'owned');
+      } else {
+        await mkdir(target, { recursive: true });
+        await writeFile(join(target, 'owned'), 'owned');
+      }
+    }
+    const unrelated = join(hatchHome, 'keep.txt');
+    await writeFile(unrelated, 'keep');
+    await removeHatchFiles(hatchHome);
+    for (const target of hatchOwnedPaths(hatchHome)) await assert.rejects(stat(target), { code: 'ENOENT' });
+    assert.equal(await readFile(unrelated, 'utf8'), 'keep');
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('finishes Windows cleanup after the launching process exits', { skip: process.platform !== 'win32' }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-uninstall-deferred-'));
+  const hatchHome = join(temporary, 'hatch');
+  try {
+    await mkdir(join(hatchHome, 'runtime', 'node'), { recursive: true });
+    await writeFile(join(hatchHome, 'runtime', 'node', 'node.exe'), 'locked while Hatch runs');
+    const launchingProcess = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300)'], { stdio: 'ignore' });
+    await new Promise((resolve, reject) => {
+      launchingProcess.once('spawn', resolve);
+      launchingProcess.once('error', reject);
+    });
+    scheduleWindowsCleanup(hatchHome, launchingProcess.pid);
+    await stat(hatchHome);
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      try { await stat(hatchHome); }
+      catch (error) { if (error.code === 'ENOENT') return; throw error; }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail('Deferred Windows cleanup did not remove Hatch home.');
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 });
 
 test('uses user-wide language state and opens arbitrary folders without modifying them', async () => {

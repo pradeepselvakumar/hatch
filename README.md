@@ -85,7 +85,7 @@ This isolates settings and extensions from normal VS Code. Hatch currently uses 
 ## Uninstall
 
 `bash
-hatch-code --uninstall
+hatch-code uninstall
 `
 
-Uninstall removes Hatch's private profile, managed toolchains, language selection, desktop shortcut, CLI, and private Node runtime. It leaves Git, VS Code, user workspaces, and system-installed language runtimes unchanged.
+Uninstall removes Hatch's private profile, managed toolchains, language selection, desktop shortcut, CLI, private Node runtime, and installer-added runtime PATH entry. It leaves Git, VS Code, user workspaces, and system-installed language runtimes unchanged. The `--uninstall` alias remains available.

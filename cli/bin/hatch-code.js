@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { LanguageManager } from '../lib/language-manager.js';
+import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -42,7 +43,7 @@ Commands:
   list-langs             Show available and enabled language packs
   catalog [url|--reset]  Show, set, or reset the remote language catalog
   doctor                 Check Hatch programs and enabled language toolchains
-  --uninstall            Remove Hatch Code from this user account`);
+  uninstall, --uninstall Remove Hatch Code from this user account`);
 }
 
 function runCode(args, environment = process.env) {
@@ -163,19 +164,6 @@ async function configureCatalog(value) {
   else if (value) console.log(`Language catalog set to ${configured}`);
   else console.log(configured ? `Language catalog: ${configured}` : 'Language catalog: bundled');
 }
-async function removeDesktopShortcuts() {
-  const name = process.platform === 'win32' ? 'Hatch Code.lnk' : process.platform === 'darwin' ? 'Hatch Code.command' : 'Hatch Code.desktop';
-  const candidates = [join(homedir(), 'Desktop', name)];
-  const desktopLookup = process.platform === 'win32'
-    ? ['powershell.exe', ['-NoProfile', '-Command', '[Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)']]
-    : process.platform === 'darwin'
-      ? ['osascript', ['-e', 'POSIX path of (path to desktop folder)']]
-      : ['xdg-user-dir', ['DESKTOP']];
-  const result = spawnSync(desktopLookup[0], desktopLookup[1], { encoding: 'utf8', shell: process.platform === 'win32' });
-  if (!result.error && result.status === 0 && result.stdout.trim()) candidates.push(join(result.stdout.trim(), name));
-  for (const shortcut of new Set(candidates)) await rm(shortcut, { force: true });
-}
-
 async function uninstall() {
   const privateRuntime = process.platform !== 'win32' && process.execPath.startsWith(join(hatchHome, 'runtime'));
   const npm = privateRuntime ? join(dirname(process.execPath), 'npm') : (process.platform === 'win32' ? 'npm.cmd' : 'npm');
@@ -185,18 +173,14 @@ async function uninstall() {
   const result = spawnSync(npm, npmArguments, { stdio: 'inherit', shell: process.platform === 'win32' });
   if (result.error || result.status !== 0) throw new Error('Hatch profile was not removed because the Hatch CLI could not be removed.');
 
-  await rm(codeData, { recursive: true, force: true });
-  await rm(join(hatchHome, 'config'), { recursive: true, force: true });
-  await rm(join(hatchHome, 'cache'), { recursive: true, force: true });
-  await rm(join(hatchHome, 'toolchains'), { recursive: true, force: true });
-  await rm(join(hatchHome, 'tmp'), { recursive: true, force: true });
-  await rm(join(hatchHome, 'app'), { recursive: true, force: true });
-  await rm(join(hatchHome, 'launch-hatch-code.vbs'), { force: true });
-  await rm(join(hatchHome, 'launch-hatch-code.log'), { force: true });
-  await rm(join(hatchHome, 'launch-hatch-code.sh'), { force: true });
-  if (hatchHome === join(homedir(), '.hatch')) await rm(hatchHome, { recursive: true, force: true });
   await removeDesktopShortcuts();
-  console.log('Hatch Code has been removed. VS Code, user workspaces, and system-installed language runtimes were left unchanged.');
+  if (process.platform === 'win32') {
+    removeWindowsUserPath(join(hatchHome, 'runtime', 'node'));
+    await scheduleWindowsCleanup(hatchHome);
+  } else {
+    await removeHatchFiles(hatchHome);
+  }
+  console.log('Hatch Code has been removed. Cleanup of files still in use may finish momentarily. VS Code, Git, user workspaces, and system-installed language runtimes were left unchanged.');
 }
 
 async function doctor() {

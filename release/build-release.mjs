@@ -141,6 +141,7 @@ const archivePath = join(distRoot, `${releaseName}.zip`);
 const commonReleaseFiles = [
   'cli/bin/hatch-code.js',
   'cli/lib/language-manager.js',
+  'cli/lib/uninstall.js',
   'cli/package.json',
   'vscode-profile/extensions.json',
   'vscode-profile/languages.json',
