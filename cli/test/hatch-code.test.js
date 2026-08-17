@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { prependPath } from '../lib/language-manager.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = resolve(here, '../bin/hatch-code.js');
@@ -28,6 +29,12 @@ function run(args, environment) {
     env: { ...process.env, ...environment },
   });
 }
+
+test('preserves Windows Path casing when prepending toolchain directories', () => {
+  const environment = { Path: 'C:\\Windows\\System32' };
+  prependPath(environment, ['C:\\Hatch\\bin'], 'win32');
+  assert.deepEqual(environment, { Path: 'C:\\Hatch\\bin;C:\\Windows\\System32' });
+});
 
 test('uses user-wide language state and opens arbitrary folders without modifying them', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-code-test-'));

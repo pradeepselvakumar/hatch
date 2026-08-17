@@ -97,10 +97,35 @@ function New-HatchDesktopShortcut {
 
   New-Item -ItemType Directory -Path $HatchHome -Force | Out-Null
   $hiddenLauncher = Join-Path $HatchHome 'launch-hatch-code.vbs'
+  $launchLog = Join-Path $HatchHome 'launch-hatch-code.log'
   @"
 Set shell = CreateObject("WScript.Shell")
-shell.Environment("PROCESS")("PATH") = "$NodeHome;" & shell.Environment("PROCESS")("PATH")
-shell.Run """" & "$launcher" & """", 0, False
+Set processEnvironment = shell.Environment("PROCESS")
+processEnvironment("PATH") = "$NodeHome;$UserCodeBin;" & processEnvironment("PATH")
+
+launcher = "$launcher"
+logFile = "$launchLog"
+command = shell.ExpandEnvironmentStrings("%ComSpec%") & " /d /c call """ & launcher & """ > """ & logFile & """ 2>&1"
+
+On Error Resume Next
+exitCode = shell.Run(command, 0, True)
+errorNumber = Err.Number
+errorDescription = Err.Description
+Err.Clear
+
+If errorNumber <> 0 Or exitCode <> 0 Then
+  details = ""
+  Set fileSystem = CreateObject("Scripting.FileSystemObject")
+  If fileSystem.FileExists(logFile) Then
+    Set logStream = fileSystem.OpenTextFile(logFile, 1)
+    details = Trim(logStream.ReadAll)
+    logStream.Close
+  End If
+  If Len(details) > 3000 Then details = "..." & Right(details, 3000)
+  If errorDescription <> "" Then details = errorDescription & vbCrLf & details
+  If details = "" Then details = "No diagnostic output was produced."
+  shell.Popup "Hatch Code could not start." & vbCrLf & vbCrLf & details & vbCrLf & vbCrLf & "Details were saved to:" & vbCrLf & logFile, 0, "Hatch Code launch error", 16
+End If
 "@ | Set-Content -LiteralPath $hiddenLauncher -Encoding Ascii -NoNewline
 
   $shell = New-Object -ComObject WScript.Shell

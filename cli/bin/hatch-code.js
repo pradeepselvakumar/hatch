@@ -192,6 +192,7 @@ async function uninstall() {
   await rm(join(hatchHome, 'tmp'), { recursive: true, force: true });
   await rm(join(hatchHome, 'app'), { recursive: true, force: true });
   await rm(join(hatchHome, 'launch-hatch-code.vbs'), { force: true });
+  await rm(join(hatchHome, 'launch-hatch-code.log'), { force: true });
   await rm(join(hatchHome, 'launch-hatch-code.sh'), { force: true });
   if (hatchHome === join(homedir(), '.hatch')) await rm(hatchHome, { recursive: true, force: true });
   await removeDesktopShortcuts();

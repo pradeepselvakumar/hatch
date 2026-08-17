@@ -62,6 +62,15 @@ function commandWorks(command, environment = process.env) {
   return !result.error && result.status === 0;
 }
 
+export function prependPath(environment, entries, platform = process.platform) {
+  const pathNames = Object.keys(environment).filter(name => platform === 'win32' ? name.toLowerCase() === 'path' : name === 'PATH');
+  const pathName = pathNames[0] || 'PATH';
+  const currentPath = environment[pathName] || '';
+  for (const duplicate of pathNames.slice(1)) delete environment[duplicate];
+  environment[pathName] = [...entries, currentPath].filter(Boolean).join(platform === 'win32' ? ';' : ':');
+  return environment;
+}
+
 export class LanguageManager {
   constructor({ hatchHome, localCatalogPath }) {
     this.hatchHome = hatchHome;
@@ -130,7 +139,7 @@ export class LanguageManager {
     if (!artifact.executables.every(item => existsSync(join(root, item)))) return null;
     const environment = { ...process.env };
     const bins = artifact.binDirectories.map(item => join(root, item));
-    environment.PATH = [...bins, environment.PATH || ''].filter(Boolean).join(process.platform === 'win32' ? ';' : ':');
+    prependPath(environment, bins);
     for (const [name, value] of Object.entries(artifact.environment || {})) environment[name] = value.replaceAll('${toolchainRoot}', root);
     return environment;
   }
@@ -191,7 +200,7 @@ export class LanguageManager {
       pathEntries.push(...artifact.binDirectories.map(item => join(root, item)));
       for (const [name, value] of Object.entries(artifact.environment || {})) environment[name] = value.replaceAll('${toolchainRoot}', root);
     }
-    environment.PATH = [...pathEntries, environment.PATH || ''].filter(Boolean).join(process.platform === 'win32' ? ';' : ':');
+    prependPath(environment, pathEntries);
     return environment;
   }
 }
