@@ -1,76 +1,192 @@
 # Developer Handoff: Hatch Code
 
-This document describes the user-wide Hatch environment introduced in version **0.5.0**.
+This is the resume point for Hatch Code version **0.5.0**, current as of
+2026-08-18. At the start of this documentation refresh, `main` was clean at
+`b05bee1` (`Record Windows language validation results`). There is no known
+partially implemented code change. Read `AGENTS.md` before modifying the
+repository.
 
-## Purpose
+## Product contract
 
-Hatch Code is a student-facing launcher for an isolated Visual Studio Code profile. It opens arbitrary user-owned folders and provides language support once per user account. It does not own assignments, inject files into workspaces, or contain the separate Hatch backend/course service.
+Hatch Code is a student-facing launcher for an isolated Visual Studio Code
+profile. It opens arbitrary user-owned folders and provides language support
+once per user account. It does not own assignments, inject files into
+workspaces, or contain the separate Hatch backend/course service.
 
-## Repository map
+The central safety boundary is simple: Hatch may manage its own user-level
+state, but opening a folder must not mutate that folder. Keep that invariant
+covered by tests.
+
+## Repository map and control flow
 
 | Path | Responsibility |
 | --- | --- |
-| `cli/bin/hatch-code.js` | Launch, profile synchronization, arbitrary-folder opening, language packs, diagnostics, and uninstall. |
-| `vscode-profile/settings.json` | Managed settings copied before each launch. |
-| `vscode-profile/extensions.json` | Extensions common to every Hatch installation. |
-| `vscode-profile/languages.json` | Language-pack names, extensions, runtime checks, and defaults. |
+| `cli/bin/hatch-code.js` | CLI dispatch, settings sync, VS Code launch, language commands, readiness, VSIX install, doctor, and uninstall. |
+| `cli/lib/language-manager.js` | Catalog validation/cache, capability detection, verified toolchain installation, and launch environment. |
+| `cli/lib/extension-installer.js` | Local/HTTPS VSIX handling, download validation, and temporary-file cleanup. |
+| `cli/lib/uninstall.js` | Hatch-owned path removal, Windows PATH cleanup, desktop shortcut cleanup, and deferred Windows deletion. |
+| `cli/test/hatch-code.test.js` | Automated CLI, isolation, lifecycle, extension, catalog, and toolchain coverage. |
+| `vscode-profile/` | Managed settings, base extensions, catalog, schema, and catalog documentation. |
 | `scripts/` | Windows, macOS, and Linux bootstrap paths. |
-| `release/build-release.mjs` | OS-specific student ZIP builder. |
+| `release/build-release.mjs` | Dependency-free OS-specific student ZIP builder. |
+| `docs/language-run-debug-validation.md` | Manual editor Run/F5 matrix and recorded platform evidence. |
 | `telemetry/` | Consent-gated client package only; no server code. |
 
-## Isolation and language state
+Launch/setup flow:
 
-Hatch always launches VS Code with:
+1. The bootstrap downloads a checksum-verified private Node 24 LTS runtime,
+   copies the packaged CLI/profile to `~/.hatch/app`, installs the CLI, ensures
+   Git and VS Code exist, runs setup, and creates a desktop shortcut.
+2. `hatch-code setup` copies managed settings and synchronizes base plus
+   enabled-language extensions into the private profile.
+3. A normal launch refreshes settings, builds an environment from enabled
+   managed toolchains, and starts the installed VS Code executable with private
+   user-data and extension directories.
+4. Positional folder launch first verifies that the target is an existing
+   directory, then launches it without writing into it.
 
+## Persistent state and isolation
+
+Default state is under `~/.hatch` and can be redirected with `HATCH_HOME`:
+
+- application payload: `~/.hatch/app`
+- private Node runtime: `~/.hatch/runtime`
 - user data: `~/.hatch/vscode/user-data`
 - extensions: `~/.hatch/vscode/extensions`
 - enabled languages: `~/.hatch/config/languages.json`
+- selected remote catalog: `~/.hatch/config/catalog.json`
+- cached catalog: `~/.hatch/cache/languages.json`
+- managed toolchains: `~/.hatch/toolchains`
 
-The existing VS Code executable is reused, but its normal profile is not. JavaScript/TypeScript is enabled by default because the bootstrap already supplies private Node.js. The bundled Python pack pins CPython 3.14.6 build 20260728 artifacts for the six primary OS/architecture combinations. The C/C++ pack requires `g++` plus GDB or LLDB and provides GCC 16.1 with GDB via WinLibs on Windows x64; other platforms require existing compiler and debugger commands. The Java pack installs language support plus the Java debugger and provides Temurin 26.0.2 on Windows x64, both macOS architectures, and both Linux architectures; Windows ARM64 requires an existing JDK. Trusted catalogs may define platform-specific archives. Hatch verifies SHA-256 checksums, installs them under `~/.hatch/toolchains`, and activates them only for Hatch-launched VS Code.
+Enabled-language state is a sorted array of language IDs. It never contains
+course, workspace, or caller identifiers. `HATCH_CODE_BIN` overrides the VS
+Code CLI for development/testing, and `HATCH_LANGUAGE_CATALOG_URL` overrides
+the saved catalog URL.
 
-Enabled-language state remains a sorted array of language IDs. It never contains course, workspace, or caller identifiers. `hatch-code language-status [language] --json` exposes versioned readiness for integrations. Adding and removing languages is idempotent; removal keeps managed toolchain downloads and never edits workspaces. An open Hatch Code process must be restarted after language changes.
+VS Code uses the managed `settings.json`, which disables telemetry, automatic
+updates, Copilot, and agent/chat features. The launcher additionally disables
+the built-in Copilot extension IDs at process launch. Hatch reuses the installed
+VS Code executable; it does not ship a private editor binary.
 
-`hatch-code install-extension <source>` installs a VSIX from a local path or HTTPS URL into Hatch's private extension directory. Remote downloads use an OS temporary directory and are deleted after installation.
+## Languages and readiness
 
-## Commands
+JavaScript/TypeScript is enabled by default because the bootstrap supplies
+Node. The current managed-toolchain coverage is:
 
-`text
+| Pack | Managed coverage | Required editor/runtime capability |
+| --- | --- | --- |
+| JavaScript / TypeScript | Private Node 24 from bootstrap | Built-in JavaScript debugger; single-file TypeScript must be directly executable by Node. |
+| Python | CPython 3.14.6+20260728 on all six primary OS/architecture pairs | `ms-python.python` and `ms-python.debugpy`. |
+| C / C++ | GCC 16.1 / WinLibs r3 with GDB on Windows x64 only | `g++`, GDB or LLDB, and `ms-vscode.cpptools`; other platforms use existing tools. |
+| Java | Temurin 26.0.2+10 on Windows x64, macOS x64/ARM64, and Linux x64/ARM64 | `java`, `javac`, `redhat.java`, and `vscjava.vscode-java-debug`; Windows ARM64 uses an existing JDK. |
+
+Catalog artifacts are immutable HTTPS or test-only `file:` archives with pinned
+SHA-256 hashes. Hatch validates the catalog, verifies the archive before
+extraction, checks expected executables, and prepends only declared directories
+to the Hatch launch environment. It never executes catalog-provided installer
+commands.
+
+`hatch-code language-status [language] --json` is the versioned integration
+surface (`schemaVersion: 1`). Readiness includes runtime/run/debug command checks
+and the required private extensions. Errors requested in JSON mode are also
+machine-readable. `add-lang` and `remove-lang` are idempotent; removal processes
+dependent extensions first, preserves shared extensions, and keeps managed
+toolchains and workspace artifacts. Open Hatch windows must be restarted after
+language changes.
+
+`hatch-code install-extension <source>` accepts a local VSIX or HTTP(S) URL and
+installs it into Hatch's private extension directory. Remote content is rejected
+when it looks like an HTML download page, and its temporary directory is removed
+after success or failure.
+
+## Command surface
+
+```text
 hatch-code
 hatch-code <folder>
 hatch-code setup
+hatch-code install-extension <local-path-or-https-url>
 hatch-code add-lang <language>
 hatch-code remove-lang <language>
 hatch-code list-langs
 hatch-code language-status [language] --json
 hatch-code catalog [url|--reset]
 hatch-code doctor
+hatch-code uninstall
 hatch-code --uninstall
-`
+```
 
-Passing a folder positionally must never write into the target folder.
+Legacy flag aliases for extension installation, language add/remove/list, and
+catalog selection remain accepted by the dispatcher even though help favors
+the command forms.
 
-## Bootstrap behavior
+## Bootstrap, release, and uninstall
 
-The bootstrap downloads a checksum-verified private Node 24 LTS runtime under `~/.hatch`, installs Git and VS Code if missing, installs the CLI, synchronizes the default profile, and creates a desktop shortcut.
+Windows uses winget for per-user Git and VS Code installations. macOS uses
+Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman and
+may require administrator permission for Git or VS Code.
 
-Windows uses winget for per-user Git and VS Code installations. macOS uses Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman and may require administrator permission for Git or VS Code.
+The release builder stages only the target launcher/bootstrap, CLI runtime, and
+`vscode-profile/settings.json`, `extensions.json`, and `languages.json`. It
+excludes documentation, schemas, tests, telemetry source, Git metadata, and
+other-platform bootstrap scripts. Output goes to the ignored `release/dist/`
+directory. The bootstrap copies its payload into `~/.hatch/app`, so a successful
+installation no longer depends on the extracted archive.
 
-## Uninstall semantics
+Uninstall first removes the global `@hatch/code` CLI, then removes Hatch-owned
+shortcuts and files. Windows removes the installer-added runtime PATH entry and
+uses deferred cleanup for in-use files. Git, VS Code, workspaces, and system
+language runtimes are explicitly preserved.
 
-Uninstall removes Hatch's private runtime, profile, extensions, configuration, CLI, and shortcut. It leaves Git, VS Code, all user workspace folders, and system-installed language runtimes unchanged.
+## Validation status
 
-## Releases and validation
+Run from the repository root:
 
-Build and test from the repository root:
-
-`powershell
+```powershell
 npm test
 npm run release:build -- --target windows
 npm run release:build -- --target macos
 npm run release:build -- --target linux
-`
+git diff --check
+```
 
-The release builder stages only the target platform launcher and bootstrap script(s), the CLI runtime, and `vscode-profile/settings.json`, `extensions.json`, and `languages.json`. It excludes documentation, schemas, tests, telemetry source, Git metadata, and bootstrap scripts for other platforms. During installation, the bootstrap copies the runtime payload to `~/.hatch/app`, so the extracted release can be deleted afterward.
+The automated suite covers Windows command resolution and update detection,
+PATH/shortcut/uninstall isolation, arbitrary non-mutating folder opening,
+versioned readiness, shared and dependent extensions, local and remote VSIX
+installation, HTML rejection, remote catalog/toolchain verification, and
+catalog state. On 2026-08-18, `npm test` passed all 16 CLI tests (the telemetry
+package currently has no tests), and all three release targets built
+successfully. Their inspected manifests contained 11 files for Windows and 10
+each for macOS and Linux, with only the documented target-specific payload.
 
-Platform installers still require validation on their real operating systems. Keep profile changes isolated, keep positional folder opening non-mutating, and update this handoff whenever bootstrap or language-pack behavior changes.
-Run the manual matrix in `docs/language-run-debug-validation.md` before a release that changes a language pack, runtime, compiler, debugger, or VS Code extension.
+The packaged Windows x64 bootstrap and the JavaScript, TypeScript, Python, C++,
+and Java Run/F5 matrix passed on 2026-08-18. The detailed environment, evidence,
+first-use prompts, fixed regressions, and cleanup record are in
+`docs/language-run-debug-validation.md`.
+
+Known validation gaps and expected behavior:
+
+- Real-platform installer and editor validation is still required on macOS and
+  Linux. Add ARM64/Intel variants when changing artifact/platform detection.
+- The Windows real-editor pass used a workspace without spaces; automated tests
+  cover positional folder opening with a path containing spaces.
+- First Run/F5 can prompt for a debugger. C++ first use can create
+  `.vscode/tasks.json` as an explicit student/editor action; Hatch itself does
+  not create it during folder opening.
+- Java language activation can take roughly a minute in a clean workspace and
+  briefly logs language-server mode-switch errors before becoming ready.
+- VS Code may recommend broader C++ or Java extension packs; the individual
+  extensions installed by Hatch were sufficient in validation.
+
+## Resume checklist
+
+1. Run `git status -sb` and inspect recent commits; do not overwrite unrelated
+   user changes.
+2. Run `npm test` to establish the local baseline.
+3. Read the relevant implementation, its tests, and the catalog/schema before
+   changing behavior.
+4. Preserve the isolation and non-mutation invariants in `AGENTS.md`.
+5. Build all three release targets for packaging changes.
+6. Run the applicable real-editor matrix for language/runtime/editor changes.
+7. Update `README.md`, this handoff, and the validation record when behavior or
+   evidence changes.
