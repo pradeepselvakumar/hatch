@@ -71,3 +71,59 @@ Explicit workspace config:      PASS / FAIL
 Removal preserves workspace:    PASS / FAIL
 Failures, prompts, or deviations:
 ```
+
+## Windows x64 record: 2026-08-18
+
+This run exercised the packaged payload from
+`release/dist/Hatch-Code-Windows.zip` at Hatch commit
+`1e981b733c7a663aff41ab484fc4f154992824c9`. Editor checks used an extracted
+archive and disposable `HATCH_HOME`. The final bootstrap check ran the packaged
+`bootstrap.ps1` entry point with a second clean home; its user PATH, global npm
+package, and Desktop shortcut changes were captured and restored after the
+test.
+
+- OS: Microsoft Windows 10.0.26200.9168, x64
+- VS Code: 1.133.0, commit `a5b500951314efd502d07465bd138dfbd714a960`
+- Node used by the packaged CLI and fixtures: 24.19.0
+- Extensions: Prettier 12.4.0, Python 2026.4.0, Python Debugger 2026.6.0,
+  Pylance 2026.3.1, Python Environments 1.36.0, C/C++ 1.33.8, Language
+  Support for Java 1.55.0, Debugger for Java 0.59.0
+
+| Check | Result | Evidence and deviations |
+| --- | --- | --- |
+| Packaged setup and language provisioning | PASS | `setup`, `add-lang python`, `add-lang cpp`, and `add-lang java` completed against the extracted package and disposable home. |
+| Full Windows bootstrap | PASS | The rebuilt archive downloaded and checksum-verified Node 24.19.0, installed the packaged application and global launcher, provisioned the isolated profile, and created the Desktop shortcut. The test then restored the original user PATH and shortcut byte-for-byte and removed the temporary global npm package. |
+| JavaScript Run / F5 | PASS | Ctrl+F5 printed `JS_OK:run-debug`; F5 stopped in `hello.js` inside `message`. The first action required selecting the suggested Node.js debugger. |
+| TypeScript Run / F5 | PASS | Bundled Node ran the erasable-syntax fixture and F5 stopped in `hello.ts` with the expected local value. Node emitted `MODULE_TYPELESS_PACKAGE_JSON` because the single-file fixture had no package metadata. The first action required selecting the suggested Node.js debugger. |
+| Python Run / F5 | PASS | The active file ran with Python 3.14 and F5 stopped in `hello.py` with `value = "run-debug"`. VS Code invoked debugpy from the installed Python Debugger extension; debugpy did not need to be installed into the system Python. The first action required selecting Python Debugger. |
+| C++ Run / F5 | PASS | The active file compiled with `-std=c++23 -g`, ran, and stopped in `message`. First use required selecting C++ (GDB/LLDB), then the `g++.exe` configuration, and created a workspace `.vscode/tasks.json`. |
+| Managed WinLibs fallback | PASS | With the system compiler removed from PATH, Hatch downloaded `16.1.0-winlibs-r3`; status reported managed/run/debug readiness. Its own GCC 16.1.0 and GDB 17.2 compiled and ran the fixture, stopped at `hello.cpp:5`, and returned a valid `message`/`main` backtrace. |
+| Java Run / F5, clean Java workspace | PASS | Initial Java activation took about 55 seconds. The editor `Run Java` action launched the class, and F5 stopped at `Hello.java:3` with `value = "run-debug"`. |
+| Active-language switching | PASS with delay | JavaScript to Python to TypeScript to C++ selected or suggested a compatible debugger for the active file. Java initially logged linked-resource/working-copy errors while changing language-server modes, then reached `Java: Ready`; Run and F5 subsequently worked in the same mixed workspace. No Hatch configuration fault was found. |
+| Java debugger extension | PASS | `vscjava.vscode-java-debug` activated on the Java file and supplied the successful Run and breakpoint sessions. |
+| Explicit workspace configuration | PASS | A workspace `launch.json` caused F5 to select `Instructor explicit JavaScript (workspace)` and stop on entry. Ctrl+Shift+B ran the default `Instructor C++ Build` task and produced its configured executable. |
+| Errors, stderr, and nonzero exits | PASS | JavaScript, TypeScript, Python, C++, and Java fixtures wrote their expected stderr markers and exited 7. JavaScript/TypeScript/Python syntax checks and C++/Java compilation failures exited 1 with source diagnostics. |
+| Language removal and restart | PASS | Removing all packs left enabled state empty and only Prettier installed. SHA-256 hashes for source files, both `.vscode` files, and managed GDB were unchanged. After restarting the editor, Java Run/Debug integration was absent. |
+
+Additional observations:
+
+- The first pass found that an absolute `HATCH_CODE_BIN` containing spaces was
+  split at `C:\Users\deepsprof\AppData\Local\Programs\Microsoft`. Commit
+  `f7b1907` fixed and regression-tested absolute command paths.
+- The first full bootstrap exposed a related bare `code.cmd` PATH-resolution
+  problem and showed that `bootstrap.ps1` did not propagate a failed `setup`.
+  Commit `1e981b7` resolves a Windows command script before launching it and
+  makes bootstrap fail on a nonzero setup exit. The rebuilt archive passed.
+- The first removal pass found that uninstalling `ms-python.python` also
+  removed `ms-python.debugpy`, causing its subsequent uninstall to abort.
+  Commit `5a558f2` removes a pack's dependent extensions first; the repeated
+  all-language removal passed.
+- VS Code recommended the C/C++ Extension Pack and Extension Pack for Java even
+  though the individual extensions required by Hatch were installed and
+  functional.
+- The parent-repository prompt appeared because the disposable workspaces were
+  under the Hatch checkout; it did not affect Run or Debug.
+- Fixture stdin behavior was also verified from the packaged environment for
+  JavaScript, TypeScript, Python, C++, and Java. Automated folder-opening tests
+  cover a workspace path containing spaces; a real-editor pass from a path
+  containing spaces was not repeated in this run.
