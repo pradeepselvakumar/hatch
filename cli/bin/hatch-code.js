@@ -156,7 +156,7 @@ async function changeLanguage(language, enable) {
   } else {
     if (wasEnabled) {
       const stillNeeded = new Set((await desiredExtensions()).enabled);
-      for (const extension of pack.extensions) {
+      for (const extension of [...pack.extensions].reverse()) {
         if (!stillNeeded.has(extension)) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', extension]);
       }
     }

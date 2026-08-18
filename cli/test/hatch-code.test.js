@@ -114,7 +114,8 @@ test('uses user-wide language state and opens arbitrary folders without modifyin
   try {
     const hatchHome = join(temporary, 'hatch home');
     const code = await fakeCode(temporary);
-    const environment = { HATCH_HOME: hatchHome, HATCH_CODE_BIN: code };
+    const log = join(temporary, 'code.log');
+    const environment = { HATCH_HOME: hatchHome, HATCH_CODE_BIN: code, FAKE_CODE_LOG: log };
 
     const languages = run(['list-langs'], environment);
     assert.equal(languages.status, 0, languages.stderr);
@@ -122,8 +123,7 @@ test('uses user-wide language state and opens arbitrary folders without modifyin
 
     const workspace = join(temporary, 'lecture work');
     await mkdir(workspace);
-    const log = join(temporary, 'code.log');
-    const opened = run([workspace], { ...environment, FAKE_CODE_LOG: log });
+    const opened = run([workspace], environment);
     assert.equal(opened.status, 0, opened.stderr);
     assert.match(await readFile(log, 'utf8'), new RegExp(workspace.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     await assert.rejects(readFile(join(workspace, '.devcontainer', 'devcontainer.json')));
@@ -143,6 +143,8 @@ test('uses user-wide language state and opens arbitrary folders without modifyin
     const removed = run(['remove-lang', 'java'], environment);
     assert.equal(removed.status, 0, removed.stderr);
     assert.match(removed.stdout, /Downloaded toolchains and workspace files were kept/);
+    const codeLog = await readFile(log, 'utf8');
+    assert.ok(codeLog.indexOf('--uninstall-extension vscjava.vscode-java-debug') < codeLog.indexOf('--uninstall-extension redhat.java'));
     state = JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8'));
     assert.deepEqual(state.enabled, ['javascript']);
 
