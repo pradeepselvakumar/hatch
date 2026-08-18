@@ -25,6 +25,8 @@ hatch-code list-langs
 
 A language pack may install Hatch-private editor extensions and a checksum-verified, versioned runtime or compiler under the user's Hatch directory. Catalogs can be bundled with Hatch or maintained independently at a configured HTTPS URL. Language support applies to all folders opened with Hatch and does not need assignment-level isolation.
 
+Language selection is a user-wide list of language IDs. Hatch does not retain course or workspace identifiers. Removing a language is best-effort and may leave cached toolchains, extension data, generated build output, and workspace-owned configuration in place.
+
 ## Environment model
 
 The default environment runs directly on the host with Hatch-private configuration.

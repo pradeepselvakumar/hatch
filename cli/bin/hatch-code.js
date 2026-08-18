@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -47,8 +47,10 @@ Commands:
   add-lang <language>    Enable a user-wide language pack
   remove-lang <language> Disable a user-wide language pack
   list-langs             Show available and enabled language packs
+  language-status [language] --json
+                         Report machine-readable language readiness
   catalog [url|--reset]  Show, set, or reset the remote language catalog
-  doctor                 Check Hatch programs and enabled language toolchains
+  doctor                 Check Hatch programs and enabled language capabilities
   uninstall, --uninstall Remove Hatch Code from this user account`);
 }
 
@@ -85,7 +87,10 @@ async function readEnabledLanguages(catalog) {
     return [...catalog.defaults];
   }
   const config = JSON.parse(await readFile(enabledLanguagesFile, 'utf8'));
-  return [...new Set(config.enabled || [])].filter(id => catalog.packs[id]);
+  if (!Array.isArray(config.enabled) || config.enabled.some(id => typeof id !== 'string')) {
+    throw new Error(`Invalid language selection at ${enabledLanguagesFile}.`);
+  }
+  return [...new Set(config.enabled)].filter(id => catalog.packs[id]);
 }
 
 async function desiredExtensions() {
@@ -123,7 +128,7 @@ async function openFolder(folderArgument) {
 }
 
 function commandWorks(command) {
-  const result = spawnSync(command, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' });
+  const result = spawnSync(command, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(command) });
   return !result.error && result.status === 0;
 }
 
@@ -134,30 +139,104 @@ async function changeLanguage(language, enable) {
   const pack = catalog.packs[id];
   if (!pack) throw new Error(`Unknown language '${language}'. Run hatch-code list-langs to see available language packs.`);
   const enabled = await readEnabledLanguages(catalog);
+  const wasEnabled = enabled.includes(id);
   await writeEnabledLanguages(enable ? [...enabled, id] : enabled.filter(item => item !== id));
   if (enable) {
-    let status = await languageManager.runtimeStatus(id, pack);
-    if (!status.ok) await languageManager.installIfAvailable(id, pack);
+    let status = await languageManager.capabilityStatus(id, pack);
+    if (!status.runtimeReady || !status.runReady || !status.debugReady) await languageManager.installIfAvailable(id, pack);
     await setup();
-    status = await languageManager.runtimeStatus(id, pack);
-    console.log(`${pack.name} support is enabled for every folder opened with Hatch Code.`);
-    if (!status.ok) console.warn(`Runtime not found (${status.missing.map(group => group.join(' or ')).join(', ')}). Install it for this user, then run hatch-code doctor.`);
-  } else {
-    const stillNeeded = new Set((await desiredExtensions()).enabled);
-    for (const extension of pack.extensions) {
-      if (!stillNeeded.has(extension)) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', extension]);
+    status = await languageManager.capabilityStatus(id, pack);
+    console.log(`${pack.name} support is ${wasEnabled ? 'already enabled' : 'enabled'} for every folder opened with Hatch Code.`);
+    for (const [capability, missing] of Object.entries(status.missing)) {
+      if (missing.length > 0) console.warn(`${pack.name} ${capability} support is missing ${missing.map(group => group.join(' or ')).join(', ')}. Install it for this user, then run hatch-code doctor.`);
     }
-    console.log(`${pack.name} support is disabled in Hatch Code.`);
+    console.log('Restart any open Hatch Code windows before using newly installed extensions or managed toolchains.');
+  } else {
+    if (wasEnabled) {
+      const stillNeeded = new Set((await desiredExtensions()).enabled);
+      for (const extension of pack.extensions) {
+        if (!stillNeeded.has(extension)) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', extension]);
+      }
+    }
+    console.log(`${pack.name} support is ${wasEnabled ? 'disabled' : 'already disabled'} in Hatch Code.`);
+    console.log('Downloaded toolchains and workspace files were kept. Restart any open Hatch Code windows to finish disabling this language.');
   }
+}
+
+function readinessSummary(status) {
+  return [
+    `runtime ${status.runtimeReady ? 'ready' : 'missing'}`,
+    `run ${status.runReady ? 'ready' : 'missing'}`,
+    `debug ${status.debugReady ? 'ready' : 'missing'}`,
+  ].join(', ');
+}
+
+async function installedExtensionIds() {
+  if (!existsSync(extensionDir)) return [];
+  const entries = await readdir(extensionDir, { withFileTypes: true });
+  return entries.filter(entry => entry.isDirectory()).map(entry => entry.name.toLowerCase());
+}
+
+function hasExtension(installed, id) {
+  const normalized = id.toLowerCase();
+  return installed.some(name => name === normalized || name.startsWith(`${normalized}-`));
+}
+
+async function completeCapabilityStatus(id, pack, installed = undefined) {
+  const status = await languageManager.capabilityStatus(id, pack);
+  const extensionIds = installed || await installedExtensionIds();
+  const missingRunExtensions = (pack.runExtensions || []).filter(extension => !hasExtension(extensionIds, extension));
+  const missingDebugExtensions = (pack.debugExtensions || []).filter(extension => !hasExtension(extensionIds, extension));
+  const runReady = status.runReady && missingRunExtensions.length === 0;
+  const debugReady = runReady && status.debugReady && missingDebugExtensions.length === 0;
+  return {
+    ...status,
+    runReady,
+    debugReady,
+    missing: {
+      ...status.missing,
+      runExtensions: missingRunExtensions,
+      debugExtensions: missingDebugExtensions,
+    },
+  };
 }
 
 async function listLanguages() {
   const catalog = await readLanguageCatalog();
   const enabled = new Set(await readEnabledLanguages(catalog));
+  const installed = await installedExtensionIds();
   for (const [id, pack] of Object.entries(catalog.packs)) {
-    const status = await languageManager.runtimeStatus(id, pack);
-    console.log(`${enabled.has(id) ? 'ENABLED ' : 'AVAILABLE'}  ${id.padEnd(12)} ${pack.name}${enabled.has(id) ? status.ok ? ' (runtime ready)' : ' (runtime missing)' : ''}`);
+    const status = await completeCapabilityStatus(id, pack, installed);
+    console.log(`${enabled.has(id) ? 'ENABLED ' : 'AVAILABLE'}  ${id.padEnd(12)} ${pack.name}${enabled.has(id) ? ` (${readinessSummary(status)})` : ''}`);
   }
+}
+
+async function languageStatus(arguments_) {
+  const json = arguments_.includes('--json');
+  const values = arguments_.filter(argument => argument !== '--json');
+  if (!json || values.length > 1) throw new Error('Usage: hatch-code language-status [language] --json');
+  const requested = values[0]?.toLowerCase();
+  const catalog = await readLanguageCatalog();
+  if (requested && !catalog.packs[requested]) throw new Error(`Unknown language '${values[0]}'.`);
+  const enabled = new Set(await readEnabledLanguages(catalog));
+  const ids = requested ? [requested] : Object.keys(catalog.packs);
+  const languages = [];
+  const installed = await installedExtensionIds();
+  for (const id of ids) {
+    const pack = catalog.packs[id];
+    const status = await completeCapabilityStatus(id, pack, installed);
+    languages.push({
+      id,
+      name: pack.name,
+      enabled: enabled.has(id),
+      managedToolchain: status.managed,
+      runtimeReady: status.runtimeReady,
+      runReady: status.runReady,
+      debugReady: status.debugReady,
+      missing: status.missing,
+    });
+  }
+  console.log(JSON.stringify({ schemaVersion: 1, languages }));
 }
 async function launch() {
   if (!existsSync(settingsTarget)) await setup();
@@ -218,9 +297,14 @@ async function doctor() {
   const checks = [{ name: 'Hatch Node.js', alternatives: [process.execPath] }, { name: 'VS Code CLI', alternatives: [code] }];
   const catalog = await readLanguageCatalog();
   const enabled = await readEnabledLanguages(catalog);
+  const installed = await installedExtensionIds();
   for (const id of enabled) {
-    const status = await languageManager.runtimeStatus(id, catalog.packs[id]);
-    checks.push({ name: `${catalog.packs[id].name} runtime`, ok: status.ok });
+    const status = await completeCapabilityStatus(id, catalog.packs[id], installed);
+    checks.push(
+      { name: `${catalog.packs[id].name} runtime`, ok: status.runtimeReady },
+      { name: `${catalog.packs[id].name} run support`, ok: status.runReady },
+      { name: `${catalog.packs[id].name} debug support`, ok: status.debugReady },
+    );
   }
   let failed = false;
   for (const check of checks) {
@@ -231,7 +315,9 @@ async function doctor() {
   if (failed) process.exitCode = 1;
 }
 
-const [command, argument] = process.argv.slice(2);
+const [command, ...arguments_] = process.argv.slice(2);
+const argument = arguments_[0];
+const jsonStatusRequested = command === 'language-status' && arguments_.includes('--json');
 try {
   if (command === '--uninstall' || command === 'uninstall') await uninstall();
   else if (!command) await launch();
@@ -240,11 +326,13 @@ try {
   else if (command === 'add-lang' || command === '--add-lang') await changeLanguage(argument, true);
   else if (command === 'remove-lang' || command === '--remove-lang') await changeLanguage(argument, false);
   else if (command === 'list-langs' || command === '--list-langs') await listLanguages();
+  else if (command === 'language-status') await languageStatus(arguments_);
   else if (command === 'catalog' || command === '--catalog') await configureCatalog(argument);
   else if (command === 'doctor') await doctor();
   else if (command === '--help' || command === '-h' || command === 'help') usage();
   else await openFolder(command);
 } catch (error) {
-  console.error(`hatch-code: ${error.message}`);
+  if (jsonStatusRequested) console.error(JSON.stringify({ schemaVersion: 1, error: { code: 'LANGUAGE_STATUS_FAILED', message: error.message } }));
+  else console.error(`hatch-code: ${error.message}`);
   process.exitCode = 1;
 }

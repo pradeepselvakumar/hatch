@@ -15,7 +15,17 @@
           "properties": {
             "name": { "type": "string" },
             "extensions": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+            "runExtensions": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+            "debugExtensions": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
             "runtimeCommands": {
+              "type": "array",
+              "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+            },
+            "runCommands": {
+              "type": "array",
+              "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+            },
+            "debugCommands": {
               "type": "array",
               "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
             },

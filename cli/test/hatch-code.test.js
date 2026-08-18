@@ -128,13 +128,25 @@ test('uses user-wide language state and opens arbitrary folders without modifyin
 
     const added = run(['add-lang', 'java'], environment);
     assert.equal(added.status, 0, added.stderr);
+    assert.match(added.stdout, /Restart any open Hatch Code windows/);
     let state = JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8'));
     assert.deepEqual(state.enabled, ['java', 'javascript']);
 
+    const addedAgain = run(['add-lang', 'java'], environment);
+    assert.equal(addedAgain.status, 0, addedAgain.stderr);
+    assert.match(addedAgain.stdout, /already enabled/);
+    state = JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8'));
+    assert.deepEqual(state, { enabled: ['java', 'javascript'] });
+
     const removed = run(['remove-lang', 'java'], environment);
     assert.equal(removed.status, 0, removed.stderr);
+    assert.match(removed.stdout, /Downloaded toolchains and workspace files were kept/);
     state = JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8'));
     assert.deepEqual(state.enabled, ['javascript']);
+
+    const removedAgain = run(['remove-lang', 'java'], environment);
+    assert.equal(removedAgain.status, 0, removedAgain.stderr);
+    assert.match(removedAgain.stdout, /already disabled/);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -144,6 +156,101 @@ test('rejects a missing workspace path', () => {
   const result = run([join(tmpdir(), 'hatch-folder-that-does-not-exist')], { HATCH_HOME: join(tmpdir(), 'unused-hatch-home') });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Folder does not exist/);
+});
+
+test('reports versioned machine-readable language readiness without caller state', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-language-status-test-'));
+  try {
+    const environment = { HATCH_HOME: join(temporary, 'hatch') };
+    const result = run(['language-status', 'javascript', '--json'], environment);
+    assert.equal(result.status, 0, result.stderr);
+    const status = JSON.parse(result.stdout);
+    assert.equal(status.schemaVersion, 1);
+    assert.equal(status.languages.length, 1);
+    assert.equal(status.languages[0].id, 'javascript');
+    assert.equal(status.languages[0].enabled, true);
+    assert.equal(status.languages[0].runtimeReady, true);
+    assert.equal(status.languages[0].runReady, true);
+    assert.equal(status.languages[0].debugReady, true);
+    assert.equal(JSON.stringify(status).includes('course'), false);
+
+    const unknown = run(['language-status', 'not-a-language', '--json'], environment);
+    assert.equal(unknown.status, 1);
+    const failure = JSON.parse(unknown.stderr);
+    assert.equal(failure.schemaVersion, 1);
+    assert.equal(failure.error.code, 'LANGUAGE_STATUS_FAILED');
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('preserves an extension shared by another enabled language', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-shared-extension-test-'));
+  try {
+    const hatchHome = join(temporary, 'hatch');
+    const code = await fakeCode(temporary);
+    const log = join(temporary, 'code.log');
+    await writeFile(log, '');
+    const catalogPath = join(temporary, 'languages.json');
+    await writeFile(catalogPath, JSON.stringify({
+      defaults: ['first', 'second'],
+      packs: {
+        first: { name: 'First', extensions: ['publisher.shared'], runtimeCommands: [['node']] },
+        second: { name: 'Second', extensions: ['publisher.shared'], runtimeCommands: [['node']] },
+      },
+    }));
+    const environment = { HATCH_HOME: hatchHome, HATCH_CODE_BIN: code, FAKE_CODE_LOG: log };
+    const configured = run(['catalog', pathToFileURL(catalogPath).href], environment);
+    assert.equal(configured.status, 0, configured.stderr);
+    const removed = run(['remove-lang', 'first'], environment);
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.doesNotMatch(await readFile(log, 'utf8'), /--uninstall-extension publisher\.shared/);
+    assert.deepEqual(JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8')), { enabled: ['second'] });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('includes required private extensions in run and debug readiness', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-extension-readiness-test-'));
+  try {
+    const hatchHome = join(temporary, 'hatch');
+    const catalogPath = join(temporary, 'languages.json');
+    await writeFile(catalogPath, JSON.stringify({
+      defaults: ['sample'],
+      packs: {
+        sample: {
+          name: 'Sample',
+          extensions: ['publisher.runner', 'publisher.debugger'],
+          runExtensions: ['publisher.runner'],
+          debugExtensions: ['publisher.debugger'],
+          runtimeCommands: [['node']],
+        },
+      },
+    }));
+    const environment = { HATCH_HOME: hatchHome };
+    const configured = run(['catalog', pathToFileURL(catalogPath).href], environment);
+    assert.equal(configured.status, 0, configured.stderr);
+    let result = run(['language-status', 'sample', '--json'], environment);
+    assert.equal(result.status, 0, result.stderr);
+    let status = JSON.parse(result.stdout).languages[0];
+    assert.equal(status.runtimeReady, true);
+    assert.equal(status.runReady, false);
+    assert.equal(status.debugReady, false);
+    assert.deepEqual(status.missing.runExtensions, ['publisher.runner']);
+    assert.deepEqual(status.missing.debugExtensions, ['publisher.debugger']);
+
+    const extensions = join(hatchHome, 'vscode', 'extensions');
+    await mkdir(join(extensions, 'publisher.runner-1.0.0'), { recursive: true });
+    await mkdir(join(extensions, 'publisher.debugger-2.0.0-win32-x64'), { recursive: true });
+    result = run(['language-status', 'sample', '--json'], environment);
+    assert.equal(result.status, 0, result.stderr);
+    status = JSON.parse(result.stdout).languages[0];
+    assert.equal(status.runReady, true);
+    assert.equal(status.debugReady, true);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 });
 
 test('installs a local VSIX in the isolated Hatch extension directory', async () => {
@@ -244,7 +351,9 @@ test('installs a checksum-verified toolchain from an external catalog', async ()
         toy: {
           name: 'Toy Language',
           extensions: [],
-          runtimeCommands: [['hatch-command-that-does-not-exist']],
+          runtimeCommands: [[executable]],
+          runCommands: [[executable]],
+          debugCommands: [[executable]],
           toolchain: {
             version: '1.0',
             artifacts: {
@@ -272,7 +381,11 @@ test('installs a checksum-verified toolchain from an external catalog', async ()
     const installed = join(hatchHome, 'toolchains', 'toy', '1.0', platform, 'bin', executable);
     assert.equal((await readFile(installed, 'utf8')).includes('toy 1.0'), true);
     const listed = run(['list-langs'], environment);
-    assert.match(listed.stdout, /ENABLED\s+toy.*runtime ready/);
+    assert.match(listed.stdout, /ENABLED\s+toy.*runtime ready, run ready, debug ready/);
+    const removed = run(['remove-lang', 'toy'], environment);
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal((await readFile(installed, 'utf8')).includes('toy 1.0'), true);
+    assert.deepEqual(JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8')), { enabled: [] });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

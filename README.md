@@ -61,13 +61,18 @@ Language packs are enabled once per Hatch installation and apply to every folder
 
 `bash
 hatch-code list-langs
+hatch-code language-status --json
 hatch-code add-lang python
 hatch-code add-lang java
 hatch-code remove-lang java
 hatch-code doctor
 `
 
-JavaScript/TypeScript is enabled by default and uses Hatch's private Node.js runtime. The bundled Python pack pins CPython 3.14.6 standalone artifacts for Windows x64/ARM64, macOS Intel/Apple Silicon, and Linux x64/ARM64. The bundled C/C++ pack accepts only `g++` and pins GCC 16.1/WinLibs for Windows x64; use `-std=c++23` for C++23 or `-std=c++26` for GCC's experimental C++26 mode. On macOS, Linux, and Windows ARM64 it uses an existing `g++` because GCC publishes no equivalent portable native binary. The Java pack pins Temurin JDK 26.0.2 for Windows x64, macOS Intel/Apple Silicon, and Linux x64/ARM64; Windows ARM64 uses an existing JDK. A language pack first accepts a compatible runtime on `PATH`. If none is found and the catalog defines an artifact for the current platform, Hatch downloads it, verifies its SHA-256 checksum, and installs it under `~/.hatch/toolchains` without changing the system installation.
+JavaScript/TypeScript is enabled by default and uses Hatch's private Node.js runtime. Single-file TypeScript support is limited to syntax that bundled Node.js can execute directly; projects that require type checking, transformation, or bundling should provide a project build task. The bundled Python pack pins CPython 3.14.6 standalone artifacts for Windows x64/ARM64, macOS Intel/Apple Silicon, and Linux x64/ARM64. The bundled C/C++ pack requires `g++` plus GDB or LLDB and pins GCC 16.1/WinLibs with GDB for Windows x64; use `-std=c++23` for C++23 or `-std=c++26` for GCC's experimental C++26 mode. On macOS, Linux, and Windows ARM64 it uses an existing compiler and debugger because GCC publishes no equivalent portable native binary. The Java pack installs both Red Hat Java language support and the VS Code Java debugger, and pins Temurin JDK 26.0.2 for Windows x64, macOS Intel/Apple Silicon, and Linux x64/ARM64; Windows ARM64 uses an existing JDK. If a declared capability is missing and the catalog defines an artifact for the current platform, Hatch downloads it, verifies its SHA-256 checksum, and installs it under `~/.hatch/toolchains` without changing the system installation.
+
+`language-status --json` is the stable machine-readable readiness interface. It reports only user-wide language IDs and capability state; Hatch does not record which course, folder, or application requested a language.
+
+`add-lang` and `remove-lang` are idempotent. Removing a language stops enabling it and uninstalls extensions not shared by another enabled pack, but keeps downloaded toolchains, workspace files, extension caches, and other generated artifacts. Restart open Hatch Code windows after either command so extension and environment changes take effect.
 
 Use an independently maintained HTTPS catalog:
 
@@ -80,6 +85,8 @@ hatch-code catalog --reset
 Remote catalogs are validated and cached for offline use. The optional `HATCH_LANGUAGE_CATALOG_URL` environment variable overrides the saved URL. See the [bundled catalog](vscode-profile/languages.json), the [catalog settings reference](vscode-profile/README.md), and the machine-readable [JSON Schema](vscode-profile/language-catalog.schema.json). Catalogs contain data only; Hatch never executes installer commands from them.
 
 Enabled languages are stored at `~/.hatch/config/languages.json`, the catalog selection at `~/.hatch/config/catalog.json`, and managed runtimes at `~/.hatch/toolchains`.
+
+See [the run and debug validation matrix](docs/language-run-debug-validation.md) for the release checks covering the editor Run action, Ctrl+F5, and F5.
 
 ## Isolation model
 

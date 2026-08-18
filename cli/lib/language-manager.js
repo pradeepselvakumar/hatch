@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
-import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +18,17 @@ function validateCatalog(catalog) {
   for (const [id, pack] of Object.entries(catalog.packs)) {
     if (!/^[a-z][a-z0-9-]*$/.test(id) || typeof pack.name !== 'string') throw new Error(`Invalid language pack: ${id}`);
     if (!Array.isArray(pack.extensions) || !pack.extensions.every(item => typeof item === 'string')) throw new Error(`Invalid extensions for ${id}.`);
-    if (!Array.isArray(pack.runtimeCommands) || !pack.runtimeCommands.every(group => Array.isArray(group) && group.every(item => typeof item === 'string'))) throw new Error(`Invalid runtimeCommands for ${id}.`);
+    for (const field of ['runExtensions', 'debugExtensions']) {
+      if (pack[field] !== undefined && (!Array.isArray(pack[field]) || !pack[field].every(item => typeof item === 'string' && pack.extensions.includes(item)))) {
+        throw new Error(`Invalid ${field} for ${id}; every entry must also appear in extensions.`);
+      }
+    }
+    for (const field of ['runtimeCommands', 'runCommands', 'debugCommands']) {
+      if (field !== 'runtimeCommands' && pack[field] === undefined) continue;
+      if (!Array.isArray(pack[field]) || !pack[field].every(group => Array.isArray(group) && group.length > 0 && group.every(item => typeof item === 'string' && item))) {
+        throw new Error(`Invalid ${field} for ${id}.`);
+      }
+    }
     if (!pack.toolchain) continue;
     if (typeof pack.toolchain.version !== 'string' || !pack.toolchain.artifacts || typeof pack.toolchain.artifacts !== 'object') throw new Error(`Invalid toolchain for ${id}.`);
     for (const artifact of Object.values(pack.toolchain.artifacts)) {
@@ -58,8 +68,13 @@ async function sha256(path) {
 }
 
 function commandWorks(command, environment = process.env) {
-  const result = spawnSync(command, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32', env: environment });
+  if (command === 'node' && /^node(?:\.exe)?$/i.test(basename(process.execPath))) return true;
+  const result = spawnSync(command, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(command), env: environment });
   return !result.error && result.status === 0;
+}
+
+function missingCommands(groups, environment) {
+  return (groups || []).filter(alternatives => !alternatives.some(command => commandWorks(command, environment)));
 }
 
 export function prependPath(environment, entries, platform = process.platform) {
@@ -144,11 +159,31 @@ export class LanguageManager {
     return environment;
   }
 
+  async capabilityStatus(id, pack) {
+    const managedEnvironment = this.managedEnvironment(id, pack);
+    const environment = managedEnvironment || process.env;
+    const runtimeMissing = missingCommands(pack.runtimeCommands, environment);
+    const runMissing = missingCommands(pack.runCommands, environment);
+    const debugMissing = missingCommands(pack.debugCommands, environment);
+    const runtimeReady = runtimeMissing.length === 0;
+    const runReady = runtimeReady && runMissing.length === 0;
+    const debugReady = runReady && debugMissing.length === 0;
+    return {
+      managed: Boolean(managedEnvironment),
+      runtimeReady,
+      runReady,
+      debugReady,
+      missing: {
+        runtime: runtimeMissing,
+        run: runMissing,
+        debug: debugMissing,
+      },
+    };
+  }
+
   async runtimeStatus(id, pack) {
-    const managed = this.managedEnvironment(id, pack);
-    if (managed) return { ok: true, managed: true, missing: [] };
-    const missing = pack.runtimeCommands.filter(alternatives => !alternatives.some(command => commandWorks(command)));
-    return { ok: missing.length === 0, managed: false, missing };
+    const status = await this.capabilityStatus(id, pack);
+    return { ok: status.runtimeReady, managed: status.managed, missing: status.missing.runtime };
   }
 
   async installIfAvailable(id, pack) {

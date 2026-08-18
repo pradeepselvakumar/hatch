@@ -26,7 +26,9 @@ Hatch always launches VS Code with:
 - extensions: `~/.hatch/vscode/extensions`
 - enabled languages: `~/.hatch/config/languages.json`
 
-The existing VS Code executable is reused, but its normal profile is not. JavaScript/TypeScript is enabled by default because the bootstrap already supplies private Node.js. The bundled Python pack pins CPython 3.14.6 build 20260728 artifacts for the six primary OS/architecture combinations. The C/C++ pack now detects only `g++` and provides GCC 16.1 via WinLibs on Windows x64; other platforms require an existing G++. The Java pack provides Temurin 26.0.2 on Windows x64, both macOS architectures, and both Linux architectures; Windows ARM64 requires an existing JDK. Python, C/C++, and Java packs install private Hatch extensions and detect runtimes on `PATH`. Trusted catalogs may define platform-specific archives. Hatch verifies SHA-256 checksums, installs them under `~/.hatch/toolchains`, and activates them only for Hatch-launched VS Code.
+The existing VS Code executable is reused, but its normal profile is not. JavaScript/TypeScript is enabled by default because the bootstrap already supplies private Node.js. The bundled Python pack pins CPython 3.14.6 build 20260728 artifacts for the six primary OS/architecture combinations. The C/C++ pack requires `g++` plus GDB or LLDB and provides GCC 16.1 with GDB via WinLibs on Windows x64; other platforms require existing compiler and debugger commands. The Java pack installs language support plus the Java debugger and provides Temurin 26.0.2 on Windows x64, both macOS architectures, and both Linux architectures; Windows ARM64 requires an existing JDK. Trusted catalogs may define platform-specific archives. Hatch verifies SHA-256 checksums, installs them under `~/.hatch/toolchains`, and activates them only for Hatch-launched VS Code.
+
+Enabled-language state remains a sorted array of language IDs. It never contains course, workspace, or caller identifiers. `hatch-code language-status [language] --json` exposes versioned readiness for integrations. Adding and removing languages is idempotent; removal keeps managed toolchain downloads and never edits workspaces. An open Hatch Code process must be restarted after language changes.
 
 `hatch-code install-extension <source>` installs a VSIX from a local path or HTTPS URL into Hatch's private extension directory. Remote downloads use an OS temporary directory and are deleted after installation.
 
@@ -39,6 +41,7 @@ hatch-code setup
 hatch-code add-lang <language>
 hatch-code remove-lang <language>
 hatch-code list-langs
+hatch-code language-status [language] --json
 hatch-code catalog [url|--reset]
 hatch-code doctor
 hatch-code --uninstall
@@ -70,3 +73,4 @@ npm run release:build -- --target linux
 The release builder stages only the target platform launcher and bootstrap script(s), the CLI runtime, and `vscode-profile/settings.json`, `extensions.json`, and `languages.json`. It excludes documentation, schemas, tests, telemetry source, Git metadata, and bootstrap scripts for other platforms. During installation, the bootstrap copies the runtime payload to `~/.hatch/app`, so the extracted release can be deleted afterward.
 
 Platform installers still require validation on their real operating systems. Keep profile changes isolated, keep positional folder opening non-mutating, and update this handoff whenever bootstrap or language-pack behavior changes.
+Run the manual matrix in `docs/language-run-debug-validation.md` before a release that changes a language pack, runtime, compiler, debugger, or VS Code extension.

@@ -28,10 +28,19 @@ Each pack supports these settings:
 - `name` (required): Human-readable name shown by the CLI.
 - `extensions` (required): Unique VS Code Marketplace extension IDs installed
   into Hatch's private extension directory.
+- `runExtensions` (optional): Entries from `extensions` that must be installed
+  for run readiness.
+- `debugExtensions` (optional): Entries from `extensions` that must be
+  installed for debug readiness.
 - `runtimeCommands` (required): Groups of executable names used to detect a
   usable runtime. Every group must be satisfied, while any executable within a
   group may satisfy that group. Thus `[["python3", "python"]]` accepts either
   Python command, whereas `[["java"], ["javac"]]` requires both commands.
+- `runCommands` (optional): Additional command groups required to compile or
+  run code. Runtime readiness is a prerequisite for run readiness.
+- `debugCommands` (optional): Additional command groups required to debug code.
+  Runtime and run readiness are prerequisites for debug readiness. Debugger
+  command checks cover native tools such as GDB or LLDB.
 - `toolchain` (optional): A runtime/compiler Hatch can download when
   `runtimeCommands` is not satisfied by the existing `PATH`.
 
@@ -70,11 +79,18 @@ Each artifact supports these settings:
 ## Installation behavior
 
 When a language is added, Hatch checks `runtimeCommands` on the current
-`PATH`. If they are satisfied, no toolchain is downloaded. Otherwise Hatch
-selects the current platform's artifact, downloads it, verifies `sha256`,
-extracts it using `stripComponents`, validates `executables`, and applies
-`binDirectories` and `environment` whenever Hatch launches VS Code. The pack's
-extensions are installed separately.
+`PATH`, followed by `runCommands` and `debugCommands`. If any declared
+capability is missing and an artifact exists, Hatch selects the current
+platform's artifact, downloads it, verifies `sha256`, extracts it using
+`stripComponents`, validates `executables`, and applies `binDirectories` and
+`environment` whenever Hatch launches VS Code. The pack's extensions are
+installed separately.
+
+Omitting `runCommands` or `debugCommands` means that capability needs no
+additional executable beyond the preceding capability. List required adapters
+in `extensions` and the corresponding readiness field; Hatch installs them
+explicitly and verifies their private extension directories for status and
+doctor checks.
 
 When adding or updating an artifact, use a versioned URL, copy the publisher's
 checksum (or calculate it from the downloaded archive), inspect the archive's

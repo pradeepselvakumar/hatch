@@ -8,16 +8,27 @@
       "extensions": [
         "esbenp.prettier-vscode"
       ],
+      "runExtensions": [],
+      "debugExtensions": [],
       "runtimeCommands": [
         [
           "node"
         ]
-      ]
+      ],
+      "runCommands": [],
+      "debugCommands": []
     },
     "python": {
       "name": "Python",
       "extensions": [
+        "ms-python.python",
+        "ms-python.debugpy"
+      ],
+      "runExtensions": [
         "ms-python.python"
+      ],
+      "debugExtensions": [
+        "ms-python.debugpy"
       ],
       "runtimeCommands": [
         [
@@ -25,6 +36,8 @@
           "python"
         ]
       ],
+      "runCommands": [],
+      "debugCommands": [],
       "toolchain": {
         "version": "3.14.6+20260728",
         "artifacts": {
@@ -102,9 +115,22 @@
       "extensions": [
         "ms-vscode.cpptools"
       ],
+      "runExtensions": [
+        "ms-vscode.cpptools"
+      ],
+      "debugExtensions": [
+        "ms-vscode.cpptools"
+      ],
       "runtimeCommands": [
         [
           "g++"
+        ]
+      ],
+      "runCommands": [],
+      "debugCommands": [
+        [
+          "gdb",
+          "lldb"
         ]
       ],
       "toolchain": {
@@ -115,7 +141,8 @@
             "sha256": "4273565109cd8ab8ecef1b0dc2a56fd7f5c7ee0885840a1c011b9325160ec0c3",
             "stripComponents": 1,
             "executables": [
-              "bin/g++.exe"
+              "bin/g++.exe",
+              "bin/gdb.exe"
             ],
             "binDirectories": [
               "bin"
@@ -127,16 +154,26 @@
     "java": {
       "name": "Java",
       "extensions": [
+        "redhat.java",
+        "vscjava.vscode-java-debug"
+      ],
+      "runExtensions": [
         "redhat.java"
+      ],
+      "debugExtensions": [
+        "vscjava.vscode-java-debug"
       ],
       "runtimeCommands": [
         [
           "java"
-        ],
+        ]
+      ],
+      "runCommands": [
         [
           "javac"
         ]
       ],
+      "debugCommands": [],
       "toolchain": {
         "version": "26.0.2+10",
         "artifacts": {
