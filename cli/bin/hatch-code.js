@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { LanguageManager } from '../lib/language-manager.js';
+import { downloadExtension } from '../lib/extension-installer.js';
 import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -37,6 +38,8 @@ function usage() {
 Commands:
   (no command)           Start the isolated Hatch Code environment
   setup                  Synchronize Hatch settings, extensions, and language packs
+  install-extension <source>
+                         Install a VSIX from an HTTPS URL or local path
   <folder>               Open an existing folder without modifying it
   add-lang <language>    Enable a user-wide language pack
   remove-lang <language> Disable a user-wide language pack
@@ -183,6 +186,28 @@ async function uninstall() {
   console.log('Hatch Code has been removed. Cleanup of files still in use may finish momentarily. VS Code, Git, user workspaces, and system-installed language runtimes were left unchanged.');
 }
 
+async function installExtension(source) {
+  if (!source) throw new Error('Specify a VSIX URL or local path: hatch-code install-extension <source>');
+  await mkdir(extensionDir, { recursive: true });
+  await mkdir(userDataDir, { recursive: true });
+
+  const remote = /^https?:\/\//i.test(source);
+  const downloaded = remote ? await downloadExtension(source) : null;
+  const path = downloaded?.path || resolve(source);
+  try {
+    if (!remote) {
+      let details;
+      try { details = await stat(path); }
+      catch { throw new Error(`VSIX file does not exist: ${path}`); }
+      if (!details.isFile()) throw new Error(`Not a VSIX file: ${path}`);
+    }
+    runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', path, '--force']);
+    console.log(`Extension installed in Hatch Code from ${source}`);
+  } finally {
+    await downloaded?.cleanup();
+  }
+}
+
 async function doctor() {
   const checks = [{ name: 'Hatch Node.js', alternatives: [process.execPath] }, { name: 'VS Code CLI', alternatives: [code] }];
   const catalog = await readLanguageCatalog();
@@ -205,6 +230,7 @@ try {
   if (command === '--uninstall' || command === 'uninstall') await uninstall();
   else if (!command) await launch();
   else if (command === 'setup') await setup();
+  else if (command === 'install-extension' || command === '--install-extension') await installExtension(argument);
   else if (command === 'add-lang' || command === '--add-lang') await changeLanguage(argument, true);
   else if (command === 'remove-lang' || command === '--remove-lang') await changeLanguage(argument, false);
   else if (command === 'list-langs' || command === '--list-langs') await listLanguages();

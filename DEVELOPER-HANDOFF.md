@@ -28,6 +28,8 @@ Hatch always launches VS Code with:
 
 The existing VS Code executable is reused, but its normal profile is not. JavaScript/TypeScript is enabled by default because the bootstrap already supplies private Node.js. The bundled Python pack pins CPython 3.14.6 build 20260728 artifacts for the six primary OS/architecture combinations. The C/C++ pack now detects only `g++` and provides GCC 16.1 via WinLibs on Windows x64; other platforms require an existing G++. The Java pack provides Temurin 26.0.2 on Windows x64, both macOS architectures, and both Linux architectures; Windows ARM64 requires an existing JDK. Python, C/C++, and Java packs install private Hatch extensions and detect runtimes on `PATH`. Trusted catalogs may define platform-specific archives. Hatch verifies SHA-256 checksums, installs them under `~/.hatch/toolchains`, and activates them only for Hatch-launched VS Code.
 
+`hatch-code install-extension <source>` installs a VSIX from a local path or HTTPS URL into Hatch's private extension directory. Remote downloads use an OS temporary directory and are deleted after installation.
+
 ## Commands
 
 `text

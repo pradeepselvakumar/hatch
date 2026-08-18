@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { prependPath } from '../lib/language-manager.js';
+import { downloadExtension } from '../lib/extension-installer.js';
 import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -143,6 +144,65 @@ test('rejects a missing workspace path', () => {
   const result = run([join(tmpdir(), 'hatch-folder-that-does-not-exist')], { HATCH_HOME: join(tmpdir(), 'unused-hatch-home') });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Folder does not exist/);
+});
+
+test('installs a local VSIX in the isolated Hatch extension directory', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-extension-test-'));
+  try {
+    const hatchHome = join(temporary, 'hatch home');
+    const code = await fakeCode(temporary);
+    const vsix = join(temporary, 'sample extension.vsix');
+    const log = join(temporary, 'code.log');
+    await writeFile(vsix, 'test VSIX');
+
+    const result = run(['install-extension', vsix], {
+      HATCH_HOME: hatchHome,
+      HATCH_CODE_BIN: code,
+      FAKE_CODE_LOG: log,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const invocation = await readFile(log, 'utf8');
+    assert.match(invocation, /--install-extension/);
+    assert.match(invocation, new RegExp(vsix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(invocation, new RegExp(join(hatchHome, 'vscode', 'extensions').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('downloads a remote VSIX and removes its temporary directory', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-extension-download-test-'));
+  try {
+    const downloaded = await downloadExtension('https://example.test/extension.vsix', {
+      temporaryDirectory: temporary,
+      fetchImplementation: async () => new Response('VSIX contents', {
+        headers: { 'content-type': 'application/octet-stream' },
+      }),
+    });
+    assert.equal(await readFile(downloaded.path, 'utf8'), 'VSIX contents');
+    const downloadDirectory = dirname(downloaded.path);
+    await downloaded.cleanup();
+    await assert.rejects(stat(downloadDirectory), { code: 'ENOENT' });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('rejects HTML extension download pages', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-extension-html-test-'));
+  try {
+    await assert.rejects(
+      downloadExtension('https://github.com/owner/repo/blob/main/extension.vsix', {
+        temporaryDirectory: temporary,
+        fetchImplementation: async () => new Response('<html></html>', {
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        }),
+      }),
+      /raw file or GitHub release download URL/,
+    );
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 });
 
 test('installs a checksum-verified toolchain from an external catalog', async () => {

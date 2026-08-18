@@ -140,6 +140,7 @@ const stagingRoot = join(distRoot, releaseName);
 const archivePath = join(distRoot, `${releaseName}.zip`);
 const commonReleaseFiles = [
   'cli/bin/hatch-code.js',
+  'cli/lib/extension-installer.js',
   'cli/lib/language-manager.js',
   'cli/lib/uninstall.js',
   'cli/package.json',

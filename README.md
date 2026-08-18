@@ -44,6 +44,15 @@ Open any existing folder without changing its contents:
 hatch-code path/to/my-work
 `
 
+Install a VSIX into Hatch Code's private extension directory from a local file or HTTPS URL:
+
+`bash
+hatch-code install-extension ./extension.vsix
+hatch-code install-extension https://github.com/owner/repository/releases/download/v1.0.0/extension.vsix
+`
+
+For files stored in a GitHub repository, use the raw file URL rather than the repository's `blob` page. The downloaded file is removed after VS Code installs it.
+
 The folder can contain assignments, lecture exercises, experiments, or any other student work. Hatch does not require a particular directory layout.
 
 ## Language support
