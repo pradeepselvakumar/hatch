@@ -30,6 +30,9 @@ const bundledCodeCandidates = process.platform === 'darwin'
 const code = process.env.HATCH_CODE_BIN
   || bundledCodeCandidates.find(candidate => existsSync(candidate))
   || (process.platform === 'win32' ? 'code.cmd' : 'code');
+const windowsCodeUpdateMarker = process.platform === 'win32' && !process.env.HATCH_CODE_BIN && process.env.LOCALAPPDATA
+  ? join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'updating_version')
+  : null;
 const disabledBuiltInExtensions = ['github.copilot', 'github.copilot-chat'];
 
 function usage() {
@@ -50,6 +53,9 @@ Commands:
 }
 
 function runCode(args, environment = process.env) {
+  if (windowsCodeUpdateMarker && existsSync(windowsCodeUpdateMarker)) {
+    throw new Error('Visual Studio Code is currently being updated. Close all Visual Studio Code windows, wait for the update to finish, then try again.');
+  }
   const result = spawnSync(code, args, { stdio: 'inherit', shell: process.platform === 'win32', env: environment });
   if (result.error) throw new Error(`Could not run '${code}'. Install VS Code and add the code command to PATH, or set HATCH_CODE_BIN.`);
   if (result.status !== 0) throw new Error(`VS Code command failed with exit code ${result.status}.`);

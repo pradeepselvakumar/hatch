@@ -205,6 +205,24 @@ test('rejects HTML extension download pages', async () => {
   }
 });
 
+test('reports a pending Windows VS Code update instead of failing silently', { skip: process.platform !== 'win32' }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-code-update-test-'));
+  try {
+    const marker = join(temporary, 'Programs', 'Microsoft VS Code', 'updating_version');
+    await mkdir(dirname(marker), { recursive: true });
+    await writeFile(marker, 'pending-commit');
+    const result = run([], {
+      HATCH_HOME: join(temporary, 'hatch'),
+      HATCH_CODE_BIN: '',
+      LOCALAPPDATA: temporary,
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Visual Studio Code is currently being updated/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 test('installs a checksum-verified toolchain from an external catalog', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-toolchain-test-'));
   try {
