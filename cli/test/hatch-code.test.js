@@ -16,7 +16,9 @@ const cli = resolve(here, '../bin/hatch-code.js');
 
 async function fakeCode(directory) {
   const windows = process.platform === 'win32';
-  const path = join(directory, windows ? 'code.cmd' : 'code');
+  const binDirectory = join(directory, 'VS Code bin');
+  await mkdir(binDirectory, { recursive: true });
+  const path = join(binDirectory, windows ? 'code.cmd' : 'code');
   const contents = windows
     ? '@echo off\r\nif defined FAKE_CODE_LOG echo %*>>"%FAKE_CODE_LOG%"\r\nexit /b 0\r\n'
     : '#!/usr/bin/env sh\nif [ -n "$FAKE_CODE_LOG" ]; then printf "%s\\n" "$*" >> "$FAKE_CODE_LOG"; fi\nexit 0\n';
