@@ -34,6 +34,28 @@ function run(args, environment) {
   });
 }
 
+test('resolves a Windows code.cmd from PATH before launching it', { skip: process.platform !== 'win32' }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-code-path-test-'));
+  try {
+    const hatchHome = join(temporary, 'hatch home');
+    const code = await fakeCode(temporary);
+    const log = join(temporary, 'code.log');
+    const pathName = Object.keys(process.env).find(name => name.toLowerCase() === 'path') || 'Path';
+    const environment = {
+      HATCH_HOME: hatchHome,
+      HATCH_CODE_BIN: 'code.cmd',
+      FAKE_CODE_LOG: log,
+      [pathName]: `${dirname(code)};${process.env[pathName] || ''}`,
+    };
+
+    const result = run(['setup'], environment);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(await readFile(log, 'utf8'), /--install-extension/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 test('preserves Windows Path casing when prepending toolchain directories', () => {
   const environment = { Path: 'C:\\Windows\\System32' };
   prependPath(environment, ['C:\\Hatch\\bin'], 'win32');

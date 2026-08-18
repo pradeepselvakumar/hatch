@@ -54,12 +54,25 @@ Commands:
   uninstall, --uninstall Remove Hatch Code from this user account`);
 }
 
+function resolveWindowsCommand(command, environment) {
+  if (process.platform !== 'win32' || /[\\/]/.test(command)) return command;
+  const path = Object.entries(environment).find(([name]) => name.toLowerCase() === 'path')?.[1] || '';
+  for (const entry of path.split(';')) {
+    const directory = entry.replace(/^"(.*)"$/, '$1');
+    if (!directory) continue;
+    const candidate = join(directory, command);
+    if (existsSync(candidate)) return candidate;
+  }
+  return command;
+}
+
 function runCode(args, environment = process.env) {
   if (windowsCodeUpdateMarker && existsSync(windowsCodeUpdateMarker)) {
     throw new Error('Visual Studio Code is currently being updated. Close all Visual Studio Code windows, wait for the update to finish, then try again.');
   }
   const useWindowsShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(code);
-  const executable = useWindowsShell ? `"${code}"` : code;
+  const resolvedCode = useWindowsShell ? resolveWindowsCommand(code, environment) : code;
+  const executable = useWindowsShell ? `"${resolvedCode}"` : resolvedCode;
   const result = spawnSync(executable, args, { stdio: 'inherit', shell: useWindowsShell, env: environment });
   if (result.error) throw new Error(`Could not run '${code}'. Install VS Code and add the code command to PATH, or set HATCH_CODE_BIN.`);
   if (result.status !== 0) throw new Error(`VS Code command failed with exit code ${result.status}.`);

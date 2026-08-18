@@ -162,6 +162,7 @@ try {
   $hatchCommand = Join-Path $npmPrefix 'hatch-code.cmd'
   if (-not (Test-Path -LiteralPath $hatchCommand)) { throw "Hatch Code was installed but its launcher was not found at $hatchCommand." }
   & $hatchCommand setup
+  if ($LASTEXITCODE -ne 0) { throw "Hatch Code setup failed with exit code $LASTEXITCODE." }
   New-HatchDesktopShortcut
 } finally {
   Pop-Location
