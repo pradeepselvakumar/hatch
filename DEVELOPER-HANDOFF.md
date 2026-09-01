@@ -37,9 +37,14 @@ Launch/setup flow:
 
 1. The bootstrap reads packaged branding, downloads a checksum-verified private Node 24 LTS runtime,
    copies the packaged CLI/profile to `~/.hatch/app`, installs the CLI, ensures
-   Git and VS Code exist, runs setup, and creates a desktop shortcut.
-2. `hatch-code setup` copies managed settings and synchronizes base plus
-   enabled-language extensions into the private profile.
+   Git and VS Code exist, prompts for language support, and creates a desktop
+   shortcut. A noninteractive install uses catalog defaults; `HATCH_LANGUAGES`
+   supplies an unattended selection.
+2. `hatch-code configure-languages` installs selected managed toolchains,
+   writes the exact language set, synchronizes extensions once, and removes
+   extensions no longer required. `hatch-code setup` copies managed settings
+   and synchronizes base plus enabled-language extensions into the private
+   profile.
 3. A normal launch refreshes settings, builds an environment from enabled
    managed toolchains, and starts the installed VS Code executable with private
    user-data and extension directories.
@@ -95,6 +100,13 @@ dependent extensions first, preserves shared extensions, and keeps managed
 toolchains and workspace artifacts. Open Hatch windows must be restarted after
 language changes.
 
+`hatch-code configure-languages [selection]` is the installer-facing terminal
+selection flow. With a TTY it prints a numbered menu and Enter accepts catalog
+defaults (currently JavaScript/TypeScript). Explicit selections accept IDs,
+numbers, `all`, or `none`. Without a TTY it uses defaults unless
+`HATCH_LANGUAGES` is set. It performs one profile synchronization after
+installing any selected managed toolchains.
+
 `hatch-code install-extension <source>` accepts a local VSIX or HTTP(S) URL and
 installs it into Hatch's private extension directory. Remote content is rejected
 when it looks like an HTML download page, and its temporary directory is removed
@@ -106,6 +118,7 @@ after success or failure.
 hatch-code
 hatch-code <folder>
 hatch-code setup
+hatch-code configure-languages [comma-separated-selection]
 hatch-code install-extension <local-path-or-https-url>
 hatch-code add-lang <language>
 hatch-code remove-lang <language>
@@ -165,7 +178,7 @@ branded shortcut removal, Windows command resolution and update detection,
 PATH/shortcut/uninstall isolation, arbitrary non-mutating folder opening,
 versioned readiness, shared and dependent extensions, local and remote VSIX
 installation, HTML rejection, remote catalog/toolchain verification, and
-catalog state. On 2026-09-01, `npm test` passed all 18 CLI tests (the telemetry
+catalog state. On 2026-09-01, `npm test` passed all 21 CLI tests (the telemetry
 package currently has no tests), and default Windows, macOS, and Linux release
 targets plus a branded icon-bearing archive built successfully. Real installer
 validation for branded shortcuts remains platform-dependent; the prior default

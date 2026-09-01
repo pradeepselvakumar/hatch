@@ -14,6 +14,11 @@ the installed npm command, desktop shortcut name, messages, and optional icon.
 On macOS an icon-bearing build creates a desktop `.app`; otherwise it retains
 the `.command` shortcut. Do not hard-code a branded name in these scripts.
 
+After installing the CLI, each bootstrap invokes `configure-languages`. An
+interactive terminal shows a numbered language menu; Enter accepts the catalog
+defaults. A noninteractive install also uses those defaults. Set
+`HATCH_LANGUAGES` to a comma-separated list (or `none`) for unattended control.
+
 After copying the CLI and runtime profile to `~/.hatch/app`, the installer no
 longer depends on the extracted release directory. The ZIP and extracted files
 can be deleted after installation succeeds.

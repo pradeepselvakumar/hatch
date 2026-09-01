@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { prependPath } from '../lib/language-manager.js';
+import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { downloadExtension } from '../lib/extension-installer.js';
 import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
 
@@ -243,6 +244,73 @@ test('rejects a missing workspace path', () => {
   const result = run([join(tmpdir(), 'hatch-folder-that-does-not-exist')], { HATCH_HOME: join(tmpdir(), 'unused-hatch-home') });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Folder does not exist/);
+});
+
+test('parses numbered and named language selections with JavaScript as the default', () => {
+  const catalog = {
+    defaults: ['javascript'],
+    packs: {
+      javascript: { name: 'JavaScript / TypeScript' },
+      python: { name: 'Python' },
+      java: { name: 'Java' },
+    },
+  };
+  const prompt = languageSelectionPrompt(catalog);
+  assert.match(prompt.text, /1\. JavaScript \/ TypeScript \(default\)/);
+  assert.equal(prompt.defaultAnswer, '1');
+  assert.deepEqual(parseLanguageSelection('', catalog), ['javascript']);
+  assert.deepEqual(parseLanguageSelection('1,3', catalog), ['javascript', 'java']);
+  assert.deepEqual(parseLanguageSelection('python javascript', catalog), ['javascript', 'python']);
+  assert.deepEqual(parseLanguageSelection('none', catalog), []);
+  assert.deepEqual(parseLanguageSelection('all', catalog), ['javascript', 'python', 'java']);
+  assert.throws(() => parseLanguageSelection('9', catalog), /Unknown language selection/);
+});
+
+test('uses default language support when configuration has no interactive terminal', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-language-default-test-'));
+  try {
+    const hatchHome = join(temporary, 'hatch');
+    const code = await fakeCode(temporary);
+    const result = run(['configure-languages'], { HATCH_HOME: hatchHome, HATCH_CODE_BIN: code });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /No interactive terminal detected; using defaults: javascript/);
+    assert.deepEqual(JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8')), { enabled: ['javascript'] });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('configures an exact language set in one setup pass and removes deselected extensions', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-language-selection-test-'));
+  try {
+    const hatchHome = join(temporary, 'hatch');
+    const code = await fakeCode(temporary);
+    const log = join(temporary, 'code.log');
+    const catalogPath = join(temporary, 'languages.json');
+    await writeFile(catalogPath, JSON.stringify({
+      defaults: ['first'],
+      packs: {
+        first: { name: 'First', extensions: ['publisher.first'], runtimeCommands: [['node']], runCommands: [], debugCommands: [] },
+        second: { name: 'Second', extensions: ['publisher.second'], runtimeCommands: [['node']], runCommands: [], debugCommands: [] },
+      },
+    }));
+    const environment = { HATCH_HOME: hatchHome, HATCH_CODE_BIN: code, FAKE_CODE_LOG: log };
+    assert.equal(run(['catalog', pathToFileURL(catalogPath).href], environment).status, 0);
+    let configured = run(['configure-languages', 'first,second'], environment);
+    assert.equal(configured.status, 0, configured.stderr);
+    assert.deepEqual(JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8')), { enabled: ['first', 'second'] });
+    let invocation = await readFile(log, 'utf8');
+    assert.equal((invocation.match(/--install-extension/g) || []).length, 3);
+
+    await writeFile(log, '');
+    configured = run(['configure-languages', 'first'], environment);
+    assert.equal(configured.status, 0, configured.stderr);
+    invocation = await readFile(log, 'utf8');
+    assert.match(invocation, /--uninstall-extension publisher\.second/);
+    assert.deepEqual(JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8')), { enabled: ['first'] });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 });
 
 test('reports versioned machine-readable language readiness without caller state', async () => {

@@ -189,7 +189,7 @@ esac
 install_hatch_application
 cd "$app_home"
 "$node_home/bin/npm" install --global --prefix "$npm_prefix" ./cli
-"$npm_prefix/bin/$command_name" setup
+"$npm_prefix/bin/$command_name" configure-languages
 create_desktop_shortcut
 
 echo "$product_name is configured. Open any folder from the desktop shortcut or $command_name command."

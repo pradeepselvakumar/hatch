@@ -5,8 +5,10 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline/promises';
 import { LanguageManager } from '../lib/language-manager.js';
 import { downloadExtension } from '../lib/extension-installer.js';
+import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -44,6 +46,8 @@ function usage() {
 Commands:
   (no command)           Start the isolated ${productName} environment
   setup                  Synchronize ${productName} settings, extensions, and language packs
+  configure-languages [selection]
+                         Select language packs interactively or by IDs
   install-extension <source>
                          Install a VSIX from an HTTPS URL or local path
   <folder>               Open an existing folder without modifying it
@@ -179,6 +183,59 @@ async function changeLanguage(language, enable) {
     console.log(`${pack.name} support is ${wasEnabled ? 'disabled' : 'already disabled'} in ${productName}.`);
     console.log(`Downloaded toolchains and workspace files were kept. Restart any open ${productName} windows to finish disabling this language.`);
   }
+}
+
+async function promptForLanguages(catalog) {
+  const prompt = languageSelectionPrompt(catalog);
+  console.log(prompt.text);
+  const terminal = process.stdin.isTTY && process.stdout.isTTY;
+  if (!terminal) {
+    console.log(`No interactive terminal detected; using defaults: ${catalog.defaults.join(', ') || 'none'}`);
+    return [...catalog.defaults];
+  }
+
+  const readline = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    while (true) {
+      const answer = await readline.question(`\nSelection [${prompt.defaultAnswer || 'none'}]: `);
+      try { return parseLanguageSelection(answer, catalog); }
+      catch (error) { console.error(error.message); }
+    }
+  } finally {
+    readline.close();
+  }
+}
+
+async function configureLanguages(selection) {
+  const catalog = await readLanguageCatalog();
+  const previous = await readEnabledLanguages(catalog);
+  const requested = selection ?? process.env.HATCH_LANGUAGES;
+  const selected = requested === undefined ? await promptForLanguages(catalog) : parseLanguageSelection(requested, catalog);
+
+  for (const id of selected) {
+    const status = await languageManager.capabilityStatus(id, catalog.packs[id]);
+    if (!status.runtimeReady || !status.runReady || !status.debugReady) await languageManager.installIfAvailable(id, catalog.packs[id]);
+  }
+
+  await writeEnabledLanguages(selected);
+  await setup();
+
+  const stillNeeded = new Set((await desiredExtensions()).enabled);
+  const removedExtensions = previous
+    .filter(id => !selected.includes(id))
+    .flatMap(id => catalog.packs[id].extensions);
+  for (const extension of [...new Set(removedExtensions)].reverse()) {
+    if (!stillNeeded.has(extension)) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', extension]);
+  }
+
+  const installed = await installedExtensionIds();
+  for (const id of selected) {
+    const status = await completeCapabilityStatus(id, catalog.packs[id], installed);
+    for (const [capability, missing] of Object.entries(status.missing)) {
+      if (missing.length > 0) console.warn(`${catalog.packs[id].name} ${capability} support is missing ${missing.map(group => Array.isArray(group) ? group.join(' or ') : group).join(', ')}.`);
+    }
+  }
+  console.log(`Language support configured: ${selected.map(id => catalog.packs[id].name).join(', ') || 'none'}`);
 }
 
 function readinessSummary(status) {
@@ -340,6 +397,7 @@ try {
   if (command === '--uninstall' || command === 'uninstall') await uninstall();
   else if (!command) await launch();
   else if (command === 'setup') await setup();
+  else if (command === 'configure-languages') await configureLanguages(arguments_.join(' ') || undefined);
   else if (command === 'install-extension' || command === '--install-extension') await installExtension(argument);
   else if (command === 'add-lang' || command === '--add-lang') await changeLanguage(argument, true);
   else if (command === 'remove-lang' || command === '--remove-lang') await changeLanguage(argument, false);

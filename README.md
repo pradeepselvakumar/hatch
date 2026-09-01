@@ -29,8 +29,10 @@ The student release contains one launcher for its target operating system:
 
 The installer provisions a private Node.js 24 LTS runtime, copies Hatch's
 runtime files to `~/.hatch/app`, installs Git and VS Code if needed, and creates
-a **Hatch Code** desktop shortcut. After installation succeeds, the downloaded
-ZIP and extracted installer directory can be deleted.
+a **Hatch Code** desktop shortcut. During an interactive installation it asks
+which language packs to enable; pressing Enter accepts the default
+JavaScript/TypeScript support. After installation succeeds, the downloaded ZIP
+and extracted installer directory can be deleted.
 
 Release builders can brand the installed command and desktop shortcut without
 editing source files. For example:
@@ -85,6 +87,7 @@ folder:
 
 ```bash
 hatch-code list-langs
+hatch-code configure-languages javascript,python
 hatch-code language-status --json
 hatch-code add-lang python
 hatch-code add-lang cpp
@@ -92,6 +95,12 @@ hatch-code add-lang java
 hatch-code remove-lang java
 hatch-code doctor
 ```
+
+Running `hatch-code configure-languages` without a selection opens the same
+terminal prompt used by the installer. Use `none` to select no packs or `all`
+to select every pack. For unattended installation, pass a comma-separated
+selection or set `HATCH_LANGUAGES`, for example
+`HATCH_LANGUAGES=javascript,python`.
 
 JavaScript/TypeScript is enabled by default and uses Hatch's private Node.js
 runtime. Single-file TypeScript is limited to syntax that bundled Node.js can

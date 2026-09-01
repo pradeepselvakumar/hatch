@@ -169,8 +169,8 @@ try {
   Add-UserPath $npmPrefix
   $hatchCommand = Join-Path $npmPrefix "$CommandName.cmd"
   if (-not (Test-Path -LiteralPath $hatchCommand)) { throw "$ProductName was installed but its launcher was not found at $hatchCommand." }
-  & $hatchCommand setup
-  if ($LASTEXITCODE -ne 0) { throw "$ProductName setup failed with exit code $LASTEXITCODE." }
+  & $hatchCommand configure-languages
+  if ($LASTEXITCODE -ne 0) { throw "$ProductName language setup failed with exit code $LASTEXITCODE." }
   New-HatchDesktopShortcut
 } finally {
   Pop-Location

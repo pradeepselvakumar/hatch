@@ -192,6 +192,7 @@ const commonReleaseFiles = [
   'cli/branding.json',
   'cli/lib/extension-installer.js',
   'cli/lib/language-manager.js',
+  'cli/lib/language-selection.js',
   'cli/lib/uninstall.js',
   'cli/package.json',
   'vscode-profile/extensions.json',
