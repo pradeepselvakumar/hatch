@@ -21,7 +21,8 @@ covered by tests.
 
 | Path | Responsibility |
 | --- | --- |
-| `cli/bin/hatch-code.js` | CLI dispatch, settings sync, VS Code launch, language commands, readiness, VSIX install, doctor, and uninstall. |
+| `cli/bin/hatch-code.js` | CLI dispatch, branding-aware help/messages, settings sync, VS Code launch, language commands, readiness, VSIX install, doctor, and uninstall. |
+| `cli/branding.json` | Default product, installed-command, and optional packaged-icon metadata; rewritten in branded releases. |
 | `cli/lib/language-manager.js` | Catalog validation/cache, capability detection, verified toolchain installation, and launch environment. |
 | `cli/lib/extension-installer.js` | Local/HTTPS VSIX handling, download validation, and temporary-file cleanup. |
 | `cli/lib/uninstall.js` | Hatch-owned path removal, Windows PATH cleanup, desktop shortcut cleanup, and deferred Windows deletion. |
@@ -34,7 +35,7 @@ covered by tests.
 
 Launch/setup flow:
 
-1. The bootstrap downloads a checksum-verified private Node 24 LTS runtime,
+1. The bootstrap reads packaged branding, downloads a checksum-verified private Node 24 LTS runtime,
    copies the packaged CLI/profile to `~/.hatch/app`, installs the CLI, ensures
    Git and VS Code exist, runs setup, and creates a desktop shortcut.
 2. `hatch-code setup` copies managed settings and synchronizes base plus
@@ -120,14 +121,23 @@ Legacy flag aliases for extension installation, language add/remove/list, and
 catalog selection remain accepted by the dispatcher even though help favors
 the command forms.
 
+In branded releases, every `hatch-code` spelling in the command surface is
+replaced by the generated command name and CLI product messages use the
+configured display name.
+
 ## Bootstrap, release, and uninstall
 
 Windows uses winget for per-user Git and VS Code installations. macOS uses
 Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman and
 may require administrator permission for Git or VS Code.
 
-The release builder stages only the target launcher/bootstrap, CLI runtime, and
-`vscode-profile/settings.json`, `extensions.json`, and `languages.json`. It
+The release builder accepts `--name`, `--command`, and `--icon`. It rewrites the
+staged npm bin entry and branding metadata, renames the staged CLI executable,
+and generates branded archive, installer, and desktop-launcher names. Icons are
+target-native: Windows `.ico`, macOS `.icns`, and Linux `.png`/`.svg`/`.xpm`.
+Defaults remain `Hatch Code` and `hatch-code`. The builder stages only the
+target launcher/bootstrap, CLI runtime, and `vscode-profile/settings.json`,
+`extensions.json`, and `languages.json`. It
 excludes documentation, schemas, tests, telemetry source, Git metadata, and
 other-platform bootstrap scripts. Output goes to the ignored `release/dist/`
 directory. The bootstrap copies its payload into `~/.hatch/app`, so a successful
@@ -150,14 +160,16 @@ npm run release:build -- --target linux
 git diff --check
 ```
 
-The automated suite covers Windows command resolution and update detection,
+The automated suite covers branding metadata, renamed commands, packaged icons,
+branded shortcut removal, Windows command resolution and update detection,
 PATH/shortcut/uninstall isolation, arbitrary non-mutating folder opening,
 versioned readiness, shared and dependent extensions, local and remote VSIX
 installation, HTML rejection, remote catalog/toolchain verification, and
-catalog state. On 2026-08-18, `npm test` passed all 16 CLI tests (the telemetry
-package currently has no tests), and all three release targets built
-successfully. Their inspected manifests contained 11 files for Windows and 10
-each for macOS and Linux, with only the documented target-specific payload.
+catalog state. On 2026-09-01, `npm test` passed all 18 CLI tests (the telemetry
+package currently has no tests), and default Windows, macOS, and Linux release
+targets plus a branded icon-bearing archive built successfully. Real installer
+validation for branded shortcuts remains platform-dependent; the prior default
+Windows installer result is unchanged.
 
 The packaged Windows x64 bootstrap and the JavaScript, TypeScript, Python, C++,
 and Java Run/F5 matrix passed on 2026-08-18. The detailed environment, evidence,

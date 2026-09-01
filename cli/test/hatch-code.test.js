@@ -13,6 +13,7 @@ import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWind
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = resolve(here, '../bin/hatch-code.js');
+const repositoryRoot = resolve(here, '../..');
 
 async function fakeCode(directory) {
   const windows = process.platform === 'win32';
@@ -80,6 +81,66 @@ test('removes desktop shortcuts from default and redirected desktops', async () 
     await removeDesktopShortcuts({ platform: 'win32', homeDirectory: home, resolvedDesktop: redirectedDesktop });
     for (const shortcut of shortcuts) await assert.rejects(stat(shortcut), { code: 'ENOENT' });
   } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('removes branded desktop shortcuts including a macOS app bundle', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-branded-shortcuts-'));
+  try {
+    const home = join(temporary, 'home');
+    const desktop = join(home, 'Desktop');
+    const shortcut = join(desktop, 'Campus Code.app');
+    await mkdir(join(shortcut, 'Contents'), { recursive: true });
+    await writeFile(join(shortcut, 'Contents', 'Info.plist'), 'owned');
+    await removeDesktopShortcuts({ platform: 'darwin', homeDirectory: home, resolvedDesktop: desktop, productName: 'Campus Code' });
+    await assert.rejects(stat(shortcut), { code: 'ENOENT' });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('builds a branded release with a renamed command and packaged icon', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-branded-release-'));
+  const archive = join(repositoryRoot, 'release', 'dist', 'Campus-Code-Test-Linux.zip');
+  try {
+    const wrongIconType = spawnSync(process.execPath, [
+      join(repositoryRoot, 'release', 'build-release.mjs'),
+      '--target', 'windows',
+      '--icon', join(repositoryRoot, 'release', 'test', 'fixtures', 'icon.svg'),
+    ], { cwd: repositoryRoot, encoding: 'utf8' });
+    assert.equal(wrongIconType.status, 1);
+    assert.match(wrongIconType.stderr, /--icon for windows must be \.ico/);
+
+    const built = spawnSync(process.execPath, [
+      join(repositoryRoot, 'release', 'build-release.mjs'),
+      '--target', 'linux',
+      '--name', 'Campus Code Test',
+      '--command', 'campus-code',
+      '--icon', join(repositoryRoot, 'release', 'test', 'fixtures', 'icon.svg'),
+    ], { cwd: repositoryRoot, encoding: 'utf8' });
+    assert.equal(built.status, 0, built.stderr);
+    const extracted = spawnSync('tar', ['-xf', archive, '-C', temporary], { encoding: 'utf8' });
+    assert.equal(extracted.status, 0, extracted.stderr);
+
+    const branding = JSON.parse(await readFile(join(temporary, 'cli', 'branding.json'), 'utf8'));
+    assert.deepEqual(branding, {
+      productName: 'Campus Code Test',
+      commandName: 'campus-code',
+      iconPath: 'branding/icon.svg',
+    });
+    const packageConfig = JSON.parse(await readFile(join(temporary, 'cli', 'package.json'), 'utf8'));
+    assert.deepEqual(packageConfig.bin, { 'campus-code': 'bin/campus-code.js' });
+    await stat(join(temporary, 'cli', 'branding', 'icon.svg'));
+    await stat(join(temporary, 'Install Campus Code Test.desktop'));
+    await assert.rejects(stat(join(temporary, 'cli', 'bin', 'hatch-code.js')), { code: 'ENOENT' });
+
+    const help = spawnSync(process.execPath, [join(temporary, 'cli', 'bin', 'campus-code.js'), '--help'], { encoding: 'utf8' });
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /Usage: campus-code \[folder\]/);
+    assert.match(help.stdout, /Remove Campus Code Test from this user account/);
+  } finally {
+    await rm(archive, { force: true });
     await rm(temporary, { recursive: true, force: true });
   }
 });

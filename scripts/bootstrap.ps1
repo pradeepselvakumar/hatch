@@ -8,6 +8,12 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
+$BrandingPath = Join-Path $RepositoryRoot 'cli\branding.json'
+if (-not (Test-Path -LiteralPath $BrandingPath)) { throw 'The extracted installer is missing cli\branding.json.' }
+$Branding = Get-Content -LiteralPath $BrandingPath -Raw | ConvertFrom-Json
+$ProductName = [string]$Branding.productName
+$CommandName = [string]$Branding.commandName
+$IconRelativePath = if ($null -eq $Branding.iconPath) { $null } else { [string]$Branding.iconPath }
 $HatchHome = if ($env:HATCH_HOME) { $env:HATCH_HOME } else { Join-Path $HOME '.hatch' }
 $NodeHome = Join-Path $HatchHome 'runtime\node'
 $AppHome = Join-Path $HatchHome 'app'
@@ -92,8 +98,8 @@ function Install-HatchApplication {
 function New-HatchDesktopShortcut {
   $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
   $npmPrefix = (& npm prefix --global).Trim()
-  $launcher = Join-Path $npmPrefix 'hatch-code.cmd'
-  if (-not (Test-Path -LiteralPath $launcher)) { throw "Could not find the Hatch Code launcher at $launcher." }
+  $launcher = Join-Path $npmPrefix "$CommandName.cmd"
+  if (-not (Test-Path -LiteralPath $launcher)) { throw "Could not find the $ProductName launcher at $launcher." }
 
   New-Item -ItemType Directory -Path $HatchHome -Force | Out-Null
   $hiddenLauncher = Join-Path $HatchHome 'launch-hatch-code.vbs'
@@ -124,18 +130,20 @@ If errorNumber <> 0 Or exitCode <> 0 Then
   If Len(details) > 3000 Then details = "..." & Right(details, 3000)
   If errorDescription <> "" Then details = errorDescription & vbCrLf & details
   If details = "" Then details = "No diagnostic output was produced."
-  shell.Popup "Hatch Code could not start." & vbCrLf & vbCrLf & details & vbCrLf & vbCrLf & "Details were saved to:" & vbCrLf & logFile, 0, "Hatch Code launch error", 16
+  shell.Popup "$ProductName could not start." & vbCrLf & vbCrLf & details & vbCrLf & vbCrLf & "Details were saved to:" & vbCrLf & logFile, 0, "$ProductName launch error", 16
 End If
-"@ | Set-Content -LiteralPath $hiddenLauncher -Encoding Ascii -NoNewline
+"@ | Set-Content -LiteralPath $hiddenLauncher -Encoding Unicode -NoNewline
 
   $shell = New-Object -ComObject WScript.Shell
-  $shortcut = $shell.CreateShortcut((Join-Path $desktop 'Hatch Code.lnk'))
+  $shortcut = $shell.CreateShortcut((Join-Path $desktop "$ProductName.lnk"))
   $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
   $shortcut.Arguments = '"' + $hiddenLauncher + '"'
   $shortcut.WorkingDirectory = $HatchHome
-  $shortcut.Description = 'Open the isolated Hatch Code development environment'
+  $shortcut.Description = "Open the isolated $ProductName development environment"
+  $customIcon = if ($IconRelativePath) { Join-Path (Join-Path $AppHome 'cli') $IconRelativePath } else { $null }
   $codeIcon = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\Code.exe'
-  if (Test-Path -LiteralPath $codeIcon) { $shortcut.IconLocation = "$codeIcon,0" }
+  if ($customIcon -and (Test-Path -LiteralPath $customIcon)) { $shortcut.IconLocation = "$customIcon,0" }
+  elseif (Test-Path -LiteralPath $codeIcon) { $shortcut.IconLocation = "$codeIcon,0" }
   $shortcut.Save()
 }
 
@@ -159,13 +167,13 @@ try {
   npm install --global ./cli
   $npmPrefix = (& npm prefix --global).Trim()
   Add-UserPath $npmPrefix
-  $hatchCommand = Join-Path $npmPrefix 'hatch-code.cmd'
-  if (-not (Test-Path -LiteralPath $hatchCommand)) { throw "Hatch Code was installed but its launcher was not found at $hatchCommand." }
+  $hatchCommand = Join-Path $npmPrefix "$CommandName.cmd"
+  if (-not (Test-Path -LiteralPath $hatchCommand)) { throw "$ProductName was installed but its launcher was not found at $hatchCommand." }
   & $hatchCommand setup
-  if ($LASTEXITCODE -ne 0) { throw "Hatch Code setup failed with exit code $LASTEXITCODE." }
+  if ($LASTEXITCODE -ne 0) { throw "$ProductName setup failed with exit code $LASTEXITCODE." }
   New-HatchDesktopShortcut
 } finally {
   Pop-Location
 }
 
-Write-Host 'Hatch Code is configured for the current Windows user. Open any folder from the desktop shortcut or hatch-code command.'
+Write-Host "$ProductName is configured for the current Windows user. Open any folder from the desktop shortcut or $CommandName command."

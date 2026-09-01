@@ -127,3 +127,14 @@ Additional observations:
   JavaScript, TypeScript, Python, C++, and Java. Automated folder-opening tests
   cover a workspace path containing spaces; a real-editor pass from a path
   containing spaces was not repeated in this run.
+
+## Packaging-only record: 2026-09-01
+
+The branding change does not alter a language pack, runtime, compiler,
+debugger, or editor extension, so the real-editor language matrix above was not
+repeated. Automated tests built and extracted an icon-bearing `Campus Code
+Test` Linux archive, verified its renamed `campus-code` executable, branding
+metadata, installer name, icon payload, and CLI help, and passed branded
+shortcut cleanup coverage. Default Windows, macOS, and Linux archives also
+built successfully. Real desktop shortcut/icon validation for branded Windows,
+macOS, and Linux installers remains to be performed on those platforms.

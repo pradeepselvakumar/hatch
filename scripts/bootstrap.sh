@@ -9,6 +9,9 @@ hatch_home="${HATCH_HOME:-$HOME/.hatch}"
 node_home="$hatch_home/runtime/node"
 app_home="$hatch_home/app"
 npm_prefix="$hatch_home/npm"
+product_name='Hatch Code'
+command_name='hatch-code'
+icon_relative_path=''
 
 command_exists() { command -v "$1" >/dev/null 2>&1; }
 git_exists() { command_exists git && git --version >/dev/null 2>&1; }
@@ -109,22 +112,47 @@ install_hatch_application() {
 }
 
 create_desktop_shortcut() {
-  local desktop shortcut launcher
+  local desktop shortcut launcher custom_icon app executable
   launcher="$hatch_home/launch-hatch-code.sh"
   mkdir -p "$hatch_home"
-  printf '#!/usr/bin/env bash\nexport PATH=%q:$PATH\nexec %q "$@"\n' "$node_home/bin" "$npm_prefix/bin/hatch-code" > "$launcher"
+  printf '#!/usr/bin/env bash\nexport PATH=%q:$PATH\nexec %q "$@"\n' "$node_home/bin" "$npm_prefix/bin/$command_name" > "$launcher"
   chmod +x "$launcher"
   if [ "$(uname -s)" = Darwin ]; then
     desktop="$(osascript -e 'POSIX path of (path to desktop folder)' 2>/dev/null || printf '%s/Desktop/' "$HOME")"
-    shortcut="${desktop%/}/Hatch Code.command"
     mkdir -p "${desktop%/}"
-    printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$launcher" > "$shortcut"
-    chmod +x "$shortcut"
+    if [ -n "$icon_relative_path" ]; then
+      app="${desktop%/}/$product_name.app"
+      executable="$app/Contents/MacOS/launcher"
+      custom_icon="$app_home/cli/$icon_relative_path"
+      rm -rf "$app"
+      mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+      cp "$custom_icon" "$app/Contents/Resources/icon.icns"
+      printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$launcher" > "$executable"
+      chmod +x "$executable"
+      cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>launcher</string>
+<key>CFBundleIconFile</key><string>icon</string>
+<key>CFBundleIdentifier</key><string>edu.hatch.branded-launcher</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+EOF
+    else
+      shortcut="${desktop%/}/$product_name.command"
+      printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$launcher" > "$shortcut"
+      chmod +x "$shortcut"
+    fi
   else
     desktop="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s/Desktop' "$HOME")"
-    shortcut="$desktop/Hatch Code.desktop"
+    shortcut="$desktop/$product_name.desktop"
     mkdir -p "$desktop"
-    printf '[Desktop Entry]\nType=Application\nVersion=1.0\nName=Hatch Code\nComment=Open the isolated Hatch Code development environment\nExec=%s\nTerminal=false\nCategories=Development;Education;\n' "${launcher// /\\ }" > "$shortcut"
+    {
+      printf '[Desktop Entry]\nType=Application\nVersion=1.0\nName=%s\nComment=Open the isolated %s development environment\nExec=%s\n' "$product_name" "$product_name" "${launcher// /\\ }"
+      if [ -n "$icon_relative_path" ]; then printf 'Icon=%s\n' "$app_home/cli/$icon_relative_path"; fi
+      printf 'Terminal=false\nCategories=Development;Education;\n'
+    } > "$shortcut"
     chmod +x "$shortcut"
   fi
 }
@@ -142,6 +170,9 @@ if ! command_exists curl; then
   esac
 fi
 install_user_node
+product_name="$("$node_home/bin/node" -p "require(process.argv[1]).productName" "$repository_root/cli/branding.json")"
+command_name="$("$node_home/bin/node" -p "require(process.argv[1]).commandName" "$repository_root/cli/branding.json")"
+icon_relative_path="$("$node_home/bin/node" -p "require(process.argv[1]).iconPath || ''" "$repository_root/cli/branding.json")"
 export PATH="$node_home/bin:$npm_prefix/bin:$PATH"
 
 case "$(uname -s)" in
@@ -158,7 +189,7 @@ esac
 install_hatch_application
 cd "$app_home"
 "$node_home/bin/npm" install --global --prefix "$npm_prefix" ./cli
-"$npm_prefix/bin/hatch-code" setup
+"$npm_prefix/bin/$command_name" setup
 create_desktop_shortcut
 
-echo 'Hatch Code is configured. Open any folder from the desktop shortcut or hatch-code command.'
+echo "$product_name is configured. Open any folder from the desktop shortcut or $command_name command."

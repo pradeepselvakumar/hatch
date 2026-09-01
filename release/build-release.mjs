@@ -2,7 +2,7 @@
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const targetNames = new Map([
@@ -11,6 +11,13 @@ const targetNames = new Map([
   ['linux', 'Linux'],
 ]);
 const defaultTarget = { win32: 'windows', darwin: 'macos', linux: 'linux' }[process.platform];
+const supportedOptions = new Set(['--target', '--name', '--command', '--icon']);
+
+for (let index = 2; index < process.argv.length; index += 2) {
+  const option = process.argv[index];
+  if (!supportedOptions.has(option)) throw new Error(`Unknown release option: ${option}`);
+  if (!process.argv[index + 1] || process.argv[index + 1].startsWith('--')) throw new Error(`${option} requires a value.`);
+}
 
 function parseTarget() {
   const index = process.argv.indexOf('--target');
@@ -19,6 +26,38 @@ function parseTarget() {
     throw new Error('Use --target windows, macos, or linux.');
   }
   return requested;
+}
+
+function optionValue(name) {
+  const index = process.argv.indexOf(name);
+  if (index === -1) return undefined;
+  const value = process.argv[index + 1];
+  if (!value || value.startsWith('--')) throw new Error(`${name} requires a value.`);
+  return value;
+}
+
+function commandFromProductName(productName) {
+  return productName.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+function validateBranding(productName, commandName, iconPath, target) {
+  const reservedWindowsName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(productName);
+  if (!productName || productName.length > 80 || /[<>:"/\\|?*\u0000-\u001f]/.test(productName) || /[. ]$/.test(productName) || reservedWindowsName) {
+    throw new Error('--name must be 1-80 characters and valid as a filename on Windows, macOS, and Linux.');
+  }
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(commandName)) {
+    throw new Error('--command must contain only letters, numbers, dots, underscores, and hyphens, and start with a letter or number.');
+  }
+  if (iconPath) {
+    const supported = {
+      windows: ['.ico'],
+      macos: ['.icns'],
+      linux: ['.png', '.svg', '.xpm'],
+    }[target];
+    if (!supported.includes(extname(iconPath).toLowerCase())) {
+      throw new Error(`--icon for ${target} must be ${supported.join(', ')}.`);
+    }
+  }
 }
 
 const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
@@ -132,14 +171,25 @@ async function createZip(source, destination, modeForFile) {
 }
 
 const target = parseTarget();
+const productName = optionValue('--name') || 'Hatch Code';
+const commandName = optionValue('--command') || commandFromProductName(productName);
+const iconArgument = optionValue('--icon');
+validateBranding(productName, commandName, iconArgument, target);
+const iconSource = iconArgument ? resolve(iconArgument) : null;
+if (iconSource) {
+  const iconDetails = await lstat(iconSource).catch(() => null);
+  if (!iconDetails?.isFile() || iconDetails.isSymbolicLink()) throw new Error(`Icon is not a regular file: ${iconSource}`);
+}
 const here = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(here, '..');
 const distRoot = join(here, 'dist');
-const releaseName = `Hatch-Code-${targetNames.get(target)}`;
+const productFileName = productName.replace(/\s+/g, '-');
+const releaseName = `${productFileName}-${targetNames.get(target)}`;
 const stagingRoot = join(distRoot, releaseName);
 const archivePath = join(distRoot, `${releaseName}.zip`);
 const commonReleaseFiles = [
   'cli/bin/hatch-code.js',
+  'cli/branding.json',
   'cli/lib/extension-installer.js',
   'cli/lib/language-manager.js',
   'cli/lib/uninstall.js',
@@ -163,20 +213,43 @@ for (const item of [...commonReleaseFiles, ...platformReleaseFiles[target]]) {
   await copyFile(join(repositoryRoot, item), destination);
 }
 
+const stagedPackagePath = join(stagingRoot, 'cli', 'package.json');
+const stagedPackage = JSON.parse(await readFile(stagedPackagePath, 'utf8'));
+const stagedExecutableName = `${commandName}.js`;
+stagedPackage.description = `${productName} environment command line tool`;
+stagedPackage.bin = { [commandName]: `bin/${stagedExecutableName}` };
+await writeFile(stagedPackagePath, `${JSON.stringify(stagedPackage, null, 2)}\n`);
+if (stagedExecutableName !== 'hatch-code.js') {
+  const source = join(stagingRoot, 'cli', 'bin', 'hatch-code.js');
+  const destination = join(stagingRoot, 'cli', 'bin', stagedExecutableName);
+  await copyFile(source, destination);
+  await rm(source);
+}
+
+let packagedIconPath = null;
+if (iconArgument) {
+  const iconExtension = extname(iconSource).toLowerCase();
+  packagedIconPath = `branding/icon${iconExtension}`;
+  const iconDestination = join(stagingRoot, 'cli', ...packagedIconPath.split('/'));
+  await mkdir(dirname(iconDestination), { recursive: true });
+  await copyFile(iconSource, iconDestination);
+}
+await writeFile(join(stagingRoot, 'cli', 'branding.json'), `${JSON.stringify({ productName, commandName, iconPath: packagedIconPath }, null, 2)}\n`);
+
 const launchers = {
-  windows: ['Install Hatch Code.cmd', '@echo off\r\ncall "%~dp0scripts\\bootstrap.cmd"\r\n'],
-  macos: ['Install Hatch Code.command', '#!/usr/bin/env bash\nscript_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec /usr/bin/env bash "$script_dir/scripts/bootstrap.sh"\n'],
-  linux: ['Install Hatch Code.desktop', '[Desktop Entry]\nType=Application\nVersion=1.0\nName=Install Hatch Code\nComment=Install Hatch Code and its prerequisites\nExec=sh -c \'exec "$(dirname "$1")/scripts/bootstrap.sh"\' dummy %k\nTerminal=true\nCategories=Development;Education;\n'],
+  windows: [`Install ${productName}.cmd`, '@echo off\r\ncall "%~dp0scripts\\bootstrap.cmd"\r\n'],
+  macos: [`Install ${productName}.command`, '#!/usr/bin/env bash\nscript_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec /usr/bin/env bash "$script_dir/scripts/bootstrap.sh"\n'],
+  linux: [`Install ${productName}.desktop`, `[Desktop Entry]\nType=Application\nVersion=1.0\nName=Install ${productName}\nComment=Install ${productName} and its prerequisites\nExec=sh -c 'exec "$(dirname "$1")/scripts/bootstrap.sh"' dummy %k\nTerminal=true\nCategories=Development;Education;\n`],
 };
 const [launcherName, launcherContents] = launchers[target];
 await writeFile(join(stagingRoot, launcherName), launcherContents, { mode: 0o755 });
 
 const executableFiles = new Set();
 if (target === 'macos') {
-  executableFiles.add('Install Hatch Code.command');
+  executableFiles.add(launcherName);
   executableFiles.add('scripts/bootstrap.sh');
 }
-if (target === 'linux') executableFiles.add('Install Hatch Code.desktop');
+if (target === 'linux') executableFiles.add(launcherName);
 
 await createZip(stagingRoot, archivePath, (name, originalMode) => executableFiles.has(name) ? 0o755 : originalMode);
 await rm(stagingRoot, { recursive: true, force: true });

@@ -40,17 +40,19 @@ export async function removeDesktopShortcuts({
   platform = process.platform,
   homeDirectory = homedir(),
   resolvedDesktop,
+  productName = 'Hatch Code',
 } = {}) {
-  const name = platform === 'win32' ? 'Hatch Code.lnk' : platform === 'darwin' ? 'Hatch Code.command' : 'Hatch Code.desktop';
-  const candidates = [join(homeDirectory, 'Desktop', name)];
+  const suffixes = platform === 'win32' ? ['.lnk'] : platform === 'darwin' ? ['.command', '.app'] : ['.desktop'];
+  const names = suffixes.map(suffix => `${productName}${suffix}`);
+  const candidates = names.map(name => join(homeDirectory, 'Desktop', name));
   let desktop = resolvedDesktop;
   if (desktop === undefined) {
     const lookup = desktopLookup(platform);
     const result = spawnSync(lookup[0], lookup[1], { encoding: 'utf8', windowsHide: true });
     if (!result.error && result.status === 0) desktop = result.stdout.trim();
   }
-  if (desktop) candidates.push(join(desktop, name));
-  for (const shortcut of new Set(candidates)) await rm(shortcut, { force: true });
+  if (desktop) candidates.push(...names.map(name => join(desktop, name)));
+  for (const shortcut of new Set(candidates)) await rm(shortcut, { recursive: true, force: true });
 }
 
 export function removeWindowsUserPath(entry) {

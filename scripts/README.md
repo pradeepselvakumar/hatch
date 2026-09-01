@@ -9,6 +9,11 @@ root. Windows includes `bootstrap.cmd` and `bootstrap.ps1`; macOS and Linux
 include only `bootstrap.sh`. The additional launcher wrappers in this directory
 are repository conveniences and are not packaged.
 
+Branded release builds include `cli/branding.json`. The bootstrap uses it for
+the installed npm command, desktop shortcut name, messages, and optional icon.
+On macOS an icon-bearing build creates a desktop `.app`; otherwise it retains
+the `.command` shortcut. Do not hard-code a branded name in these scripts.
+
 After copying the CLI and runtime profile to `~/.hatch/app`, the installer no
 longer depends on the extracted release directory. The ZIP and extracted files
 can be deleted after installation succeeds.

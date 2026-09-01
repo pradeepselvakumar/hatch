@@ -8,21 +8,43 @@ npm run release:build -- --target macos
 npm run release:build -- --target linux
 ```
 
+Customize a release at build time:
+
+```bash
+npm run release:build -- --target windows --name "Campus Code" --command campus-code --icon ./campus.ico
+npm run release:build -- --target macos --name "Campus Code" --icon ./campus.icns
+npm run release:build -- --target linux --name "Campus Code" --icon ./campus.svg
+```
+
+- `--name` sets the product, archive, root installer, desktop shortcut, and CLI
+  display name. The default is `Hatch Code`.
+- `--command` sets the installed executable name. If omitted, it is derived
+  from `--name` (`Campus Code` becomes `campus-code`).
+- `--icon` packages a target-native shortcut icon: `.ico` on Windows, `.icns`
+  on macOS, or `.png`, `.svg`, or `.xpm` on Linux.
+
+With a macOS icon, installation creates a branded `.app` launcher on the
+desktop so Finder can display the `.icns`; without one it creates the existing
+`.command` launcher. Branding changes presentation and the command shim but
+does not change the isolated `~/.hatch` state location.
+
 The output is written to `release/dist/`. The Node-based builder creates ZIP files without platform-specific build tools and preserves executable permissions for the macOS and Linux launchers.
 
-Each ZIP contains the complete Hatch Code setup plus one student-facing launcher at its root:
+Each ZIP contains the complete configured product setup plus one student-facing
+launcher at its root:
 
 | Target | Student double-clicks |
 | --- | --- |
-| Windows | `Install Hatch Code.cmd` |
-| macOS | `Install Hatch Code.command` |
-| Linux | `Install Hatch Code.desktop` |
+| Windows | `Install <name>.cmd` |
+| macOS | `Install <name>.command` |
+| Linux | `Install <name>.desktop` |
 
 The archives intentionally contain only installation/runtime artifacts:
 
 - the platform's root installer launcher;
 - the bootstrap script or scripts used by that launcher;
-- the Hatch CLI runtime (`cli/bin`, `cli/lib`, and `cli/package.json`); and
+- the Hatch CLI runtime and generated branding metadata (`cli/bin`, `cli/lib`,
+  `cli/package.json`, `cli/branding.json`, and an optional icon); and
 - the runtime profile files (`settings.json`, `extensions.json`, and `languages.json`).
 
 Repository documentation, schemas, tests, telemetry source, Git metadata, and

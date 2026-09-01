@@ -32,6 +32,19 @@ runtime files to `~/.hatch/app`, installs Git and VS Code if needed, and creates
 a **Hatch Code** desktop shortcut. After installation succeeds, the downloaded
 ZIP and extracted installer directory can be deleted.
 
+Release builders can brand the installed command and desktop shortcut without
+editing source files. For example:
+
+```bash
+npm run release:build -- --target windows --name "Campus Code" --icon ./campus.ico
+```
+
+This produces `Campus-Code-Windows.zip`, installs the derived `campus-code`
+command, and creates a **Campus Code** desktop shortcut. Use `--command` to
+override the derived command name. Icons must be `.ico` for Windows, `.icns`
+for macOS, or `.png`, `.svg`, or `.xpm` for Linux. Omitting the branding options
+preserves all existing Hatch Code names.
+
 For repository development, install Node.js 18 or later and VS Code, then run:
 
 ```bash

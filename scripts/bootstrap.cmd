@@ -8,10 +8,10 @@ set "exit_code=%ERRORLEVEL%"
 
 if not "%exit_code%"=="0" (
   echo.
-  echo Hatch Code setup did not finish. Review the message above and try again.
+  echo Setup did not finish. Review the message above and try again.
 ) else (
   echo.
-  echo Hatch Code setup finished successfully.
+  echo Setup finished successfully.
 )
 pause
 exit /b %exit_code%

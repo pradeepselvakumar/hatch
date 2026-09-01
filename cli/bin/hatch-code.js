@@ -11,6 +11,9 @@ import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, schedu
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
+const branding = JSON.parse(await readFile(resolve(here, '../branding.json'), 'utf8'));
+const productName = branding.productName;
+const commandName = branding.commandName;
 const profile = join(root, 'vscode-profile');
 const hatchHome = process.env.HATCH_HOME || join(homedir(), '.hatch');
 const codeData = join(hatchHome, 'vscode');
@@ -36,11 +39,11 @@ const windowsCodeUpdateMarker = process.platform === 'win32' && !process.env.HAT
 const disabledBuiltInExtensions = ['github.copilot', 'github.copilot-chat'];
 
 function usage() {
-  console.log(`Usage: hatch-code [folder]
+  console.log(`Usage: ${commandName} [folder]
 
 Commands:
-  (no command)           Start the isolated Hatch Code environment
-  setup                  Synchronize Hatch settings, extensions, and language packs
+  (no command)           Start the isolated ${productName} environment
+  setup                  Synchronize ${productName} settings, extensions, and language packs
   install-extension <source>
                          Install a VSIX from an HTTPS URL or local path
   <folder>               Open an existing folder without modifying it
@@ -50,8 +53,8 @@ Commands:
   language-status [language] --json
                          Report machine-readable language readiness
   catalog [url|--reset]  Show, set, or reset the remote language catalog
-  doctor                 Check Hatch programs and enabled language capabilities
-  uninstall, --uninstall Remove Hatch Code from this user account`);
+  doctor                 Check ${productName} programs and enabled language capabilities
+  uninstall, --uninstall Remove ${productName} from this user account`);
 }
 
 function resolveWindowsCommand(command, environment) {
@@ -125,7 +128,7 @@ async function setup() {
   const config = await desiredExtensions();
   for (const id of config.enabled) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', id, '--force']);
   for (const id of config.disabled) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', id]);
-  console.log(`Hatch Code is ready at ${codeData}`);
+  console.log(`${productName} is ready at ${codeData}`);
   console.log(`Enabled languages: ${config.languages.join(', ') || 'none'}`);
 }
 
@@ -148,11 +151,11 @@ function commandWorks(command) {
 }
 
 async function changeLanguage(language, enable) {
-  if (!language) throw new Error(`Specify a language: hatch-code ${enable ? 'add-lang' : 'remove-lang'} <language>`);
+  if (!language) throw new Error(`Specify a language: ${commandName} ${enable ? 'add-lang' : 'remove-lang'} <language>`);
   const id = language.toLowerCase();
   const catalog = await readLanguageCatalog();
   const pack = catalog.packs[id];
-  if (!pack) throw new Error(`Unknown language '${language}'. Run hatch-code list-langs to see available language packs.`);
+  if (!pack) throw new Error(`Unknown language '${language}'. Run ${commandName} list-langs to see available language packs.`);
   const enabled = await readEnabledLanguages(catalog);
   const wasEnabled = enabled.includes(id);
   await writeEnabledLanguages(enable ? [...enabled, id] : enabled.filter(item => item !== id));
@@ -161,11 +164,11 @@ async function changeLanguage(language, enable) {
     if (!status.runtimeReady || !status.runReady || !status.debugReady) await languageManager.installIfAvailable(id, pack);
     await setup();
     status = await languageManager.capabilityStatus(id, pack);
-    console.log(`${pack.name} support is ${wasEnabled ? 'already enabled' : 'enabled'} for every folder opened with Hatch Code.`);
+    console.log(`${pack.name} support is ${wasEnabled ? 'already enabled' : 'enabled'} for every folder opened with ${productName}.`);
     for (const [capability, missing] of Object.entries(status.missing)) {
-      if (missing.length > 0) console.warn(`${pack.name} ${capability} support is missing ${missing.map(group => group.join(' or ')).join(', ')}. Install it for this user, then run hatch-code doctor.`);
+      if (missing.length > 0) console.warn(`${pack.name} ${capability} support is missing ${missing.map(group => group.join(' or ')).join(', ')}. Install it for this user, then run ${commandName} doctor.`);
     }
-    console.log('Restart any open Hatch Code windows before using newly installed extensions or managed toolchains.');
+    console.log(`Restart any open ${productName} windows before using newly installed extensions or managed toolchains.`);
   } else {
     if (wasEnabled) {
       const stillNeeded = new Set((await desiredExtensions()).enabled);
@@ -173,8 +176,8 @@ async function changeLanguage(language, enable) {
         if (!stillNeeded.has(extension)) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', extension]);
       }
     }
-    console.log(`${pack.name} support is ${wasEnabled ? 'disabled' : 'already disabled'} in Hatch Code.`);
-    console.log('Downloaded toolchains and workspace files were kept. Restart any open Hatch Code windows to finish disabling this language.');
+    console.log(`${pack.name} support is ${wasEnabled ? 'disabled' : 'already disabled'} in ${productName}.`);
+    console.log(`Downloaded toolchains and workspace files were kept. Restart any open ${productName} windows to finish disabling this language.`);
   }
 }
 
@@ -229,7 +232,7 @@ async function listLanguages() {
 async function languageStatus(arguments_) {
   const json = arguments_.includes('--json');
   const values = arguments_.filter(argument => argument !== '--json');
-  if (!json || values.length > 1) throw new Error('Usage: hatch-code language-status [language] --json');
+  if (!json || values.length > 1) throw new Error(`Usage: ${commandName} language-status [language] --json`);
   const requested = values[0]?.toLowerCase();
   const catalog = await readLanguageCatalog();
   if (requested && !catalog.packs[requested]) throw new Error(`Unknown language '${values[0]}'.`);
@@ -274,20 +277,20 @@ async function uninstall() {
     ? ['uninstall', '--global', '--prefix', join(hatchHome, 'npm'), '@hatch/code']
     : ['uninstall', '--global', '@hatch/code'];
   const result = spawnSync(npm, npmArguments, { stdio: 'inherit', shell: process.platform === 'win32' });
-  if (result.error || result.status !== 0) throw new Error('Hatch profile was not removed because the Hatch CLI could not be removed.');
+  if (result.error || result.status !== 0) throw new Error(`${productName} profile was not removed because its CLI could not be removed.`);
 
-  await removeDesktopShortcuts();
+  await removeDesktopShortcuts({ productName });
   if (process.platform === 'win32') {
     removeWindowsUserPath(join(hatchHome, 'runtime', 'node'));
     await scheduleWindowsCleanup(hatchHome);
   } else {
     await removeHatchFiles(hatchHome);
   }
-  console.log('Hatch Code has been removed. Cleanup of files still in use may finish momentarily. VS Code, Git, user workspaces, and system-installed language runtimes were left unchanged.');
+  console.log(`${productName} has been removed. Cleanup of files still in use may finish momentarily. VS Code, Git, user workspaces, and system-installed language runtimes were left unchanged.`);
 }
 
 async function installExtension(source) {
-  if (!source) throw new Error('Specify a VSIX URL or local path: hatch-code install-extension <source>');
+  if (!source) throw new Error(`Specify a VSIX URL or local path: ${commandName} install-extension <source>`);
   await mkdir(extensionDir, { recursive: true });
   await mkdir(userDataDir, { recursive: true });
 
@@ -302,14 +305,14 @@ async function installExtension(source) {
       if (!details.isFile()) throw new Error(`Not a VSIX file: ${path}`);
     }
     runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', path, '--force']);
-    console.log(`Extension installed in Hatch Code from ${source}`);
+    console.log(`Extension installed in ${productName} from ${source}`);
   } finally {
     await downloaded?.cleanup();
   }
 }
 
 async function doctor() {
-  const checks = [{ name: 'Hatch Node.js', alternatives: [process.execPath] }, { name: 'VS Code CLI', alternatives: [code] }];
+  const checks = [{ name: `${productName} Node.js`, alternatives: [process.execPath] }, { name: 'VS Code CLI', alternatives: [code] }];
   const catalog = await readLanguageCatalog();
   const enabled = await readEnabledLanguages(catalog);
   const installed = await installedExtensionIds();
@@ -348,6 +351,6 @@ try {
   else await openFolder(command);
 } catch (error) {
   if (jsonStatusRequested) console.error(JSON.stringify({ schemaVersion: 1, error: { code: 'LANGUAGE_STATUS_FAILED', message: error.message } }));
-  else console.error(`hatch-code: ${error.message}`);
+  else console.error(`${commandName}: ${error.message}`);
   process.exitCode = 1;
 }
