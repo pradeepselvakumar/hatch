@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { prependPath } from '../lib/language-manager.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
-import { downloadExtension } from '../lib/extension-installer.js';
+import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
 import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -114,12 +114,23 @@ test('builds a branded release with a renamed command, packaged icon, and instal
     assert.equal(wrongIconType.status, 1);
     assert.match(wrongIconType.stderr, /--icon for windows must be \.ico/);
 
+    const insecureExtensionUrl = spawnSync(process.execPath, [
+      join(repositoryRoot, 'release', 'build-release.mjs'),
+      '--target', 'linux',
+      '--extension-url', 'http://example.test/extension.vsix',
+    ], { cwd: repositoryRoot, encoding: 'utf8' });
+    assert.equal(insecureExtensionUrl.status, 1);
+    assert.match(insecureExtensionUrl.stderr, /--extension-url must use HTTPS/);
+
     const built = spawnSync(process.execPath, [
       join(repositoryRoot, 'release', 'build-release.mjs'),
       '--target', 'linux',
       '--name', 'Campus Code Test',
       '--command', 'campus-code',
       '--icon', join(repositoryRoot, 'release', 'test', 'fixtures', 'icon.svg'),
+      '--extension-url', 'https://example.test/extensions/first.vsix',
+      '--extension-url', 'https://example.test/extensions/second.vsix',
+      '--extension-url', 'https://example.test/extensions/first.vsix',
       '--readme',
     ], { cwd: repositoryRoot, encoding: 'utf8' });
     assert.equal(built.status, 0, built.stderr);
@@ -134,6 +145,12 @@ test('builds a branded release with a renamed command, packaged icon, and instal
     });
     const packageConfig = JSON.parse(await readFile(join(temporary, 'cli', 'package.json'), 'utf8'));
     assert.deepEqual(packageConfig.bin, { 'campus-code': 'bin/campus-code.js' });
+    const extensionConfig = JSON.parse(await readFile(join(temporary, 'vscode-profile', 'extensions.json'), 'utf8'));
+    assert.deepEqual(extensionConfig.enabled, [
+      'esbenp.prettier-vscode',
+      'https://example.test/extensions/first.vsix',
+      'https://example.test/extensions/second.vsix',
+    ]);
     await stat(join(temporary, 'cli', 'branding', 'icon.svg'));
     await stat(join(temporary, 'Install Campus Code Test.desktop'));
     await assert.rejects(stat(join(temporary, 'cli', 'bin', 'hatch-code.js')), { code: 'ENOENT' });
@@ -143,8 +160,34 @@ test('builds a branded release with a renamed command, packaged icon, and instal
     assert.match(help.stdout, /Usage: campus-code \[folder\]/);
     assert.match(help.stdout, /Remove Campus Code Test from this user account/);
 
+    const code = await fakeCode(join(temporary, 'fake-code'));
+    const codeLog = join(temporary, 'setup-code.log');
+    const fetchPreload = join(temporary, 'mock-fetch.mjs');
+    await writeFile(fetchPreload, "globalThis.fetch = async () => new Response('VSIX contents', { headers: { 'content-type': 'application/octet-stream' } });\n");
+    const setup = spawnSync(process.execPath, [join(temporary, 'cli', 'bin', 'campus-code.js'), 'setup'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HATCH_HOME: join(temporary, 'hatch-home'),
+        HATCH_CODE_BIN: code,
+        FAKE_CODE_LOG: codeLog,
+        NODE_OPTIONS: `--import=${pathToFileURL(fetchPreload).href}`,
+      },
+    });
+    assert.equal(setup.status, 0, setup.stderr);
+    const setupInvocations = (await readFile(codeLog, 'utf8')).trim().split(/\r?\n/);
+    assert.equal(setupInvocations.length, 3);
+    assert.match(setupInvocations[0], /--install-extension esbenp\.prettier-vscode/);
+    assert.match(setupInvocations[1], /--install-extension .*extension\.vsix/);
+    assert.match(setupInvocations[2], /--install-extension .*extension\.vsix/);
+
     const instructions = await readFile(readme, 'utf8');
     assert.match(instructions, /^# Campus Code Test Installation Guide/);
+    assert.match(instructions, /## What is Campus Code Test\?/);
+    assert.match(instructions, /Campus Code Test is a preconfigured Visual Studio Code environment/);
+    assert.match(instructions, /will not\s+take ownership of or rewrite those projects/);
+    assert.match(instructions, /## Installation/);
+    assert.match(instructions, /installs the editor extensions configured by the release maintainer/);
     assert.match(instructions, /Campus-Code-Test-Windows\.zip/);
     assert.match(instructions, /Install Campus Code Test\.cmd/);
     assert.match(instructions, /Campus-Code-Test-macOS\.zip/);
@@ -157,6 +200,39 @@ test('builds a branded release with a renamed command, packaged icon, and instal
     await rm(archive, { force: true });
     await rm(readme, { force: true });
     await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('builds all three operating-system archives when target is omitted', async () => {
+  const dist = join(repositoryRoot, 'release', 'dist');
+  const outputs = [
+    join(dist, 'All-Targets-Test-Windows.zip'),
+    join(dist, 'All-Targets-Test-macOS.zip'),
+    join(dist, 'All-Targets-Test-Linux.zip'),
+    join(dist, 'All-Targets-Test-README.md'),
+  ];
+  try {
+    const iconWithoutTarget = spawnSync(process.execPath, [
+      join(repositoryRoot, 'release', 'build-release.mjs'),
+      '--icon', join(repositoryRoot, 'release', 'test', 'fixtures', 'icon.svg'),
+    ], { cwd: repositoryRoot, encoding: 'utf8' });
+    assert.equal(iconWithoutTarget.status, 1);
+    assert.match(iconWithoutTarget.stderr, /--icon requires --target/);
+
+    const built = spawnSync(process.execPath, [
+      join(repositoryRoot, 'release', 'build-release.mjs'),
+      '--name', 'All Targets Test',
+      '--command', 'all-targets-test',
+      '--readme',
+    ], { cwd: repositoryRoot, encoding: 'utf8' });
+    assert.equal(built.status, 0, built.stderr);
+    for (const output of outputs) await stat(output);
+    assert.match(built.stdout, /All-Targets-Test-Windows\.zip/);
+    assert.match(built.stdout, /All-Targets-Test-macOS\.zip/);
+    assert.match(built.stdout, /All-Targets-Test-Linux\.zip/);
+    assert.equal((built.stdout.match(/All-Targets-Test-README\.md/g) || []).length, 1);
+  } finally {
+    for (const output of outputs) await rm(output, { force: true });
   }
 });
 
@@ -462,6 +538,21 @@ test('downloads a remote VSIX and removes its temporary directory', async () => 
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
+});
+
+test('accepts HTTPS URLs alongside Marketplace IDs in extension configuration', () => {
+  const configuration = {
+    enabled: ['publisher.extension', 'https://example.test/extensions/extension.vsix'],
+    disabled: ['publisher.disabled'],
+  };
+  assert.equal(validateExtensionConfiguration(configuration), configuration);
+  assert.equal(isRemoteExtensionUrl('publisher.extension'), false);
+  assert.equal(isRemoteExtensionUrl('https://example.test/extensions/extension.vsix'), true);
+  assert.throws(() => isRemoteExtensionUrl('http://example.test/extension.vsix'), /must use HTTPS/);
+  assert.throws(
+    () => validateExtensionConfiguration({ enabled: [], disabled: ['https://example.test/extension.vsix'] }),
+    /cannot appear in the disabled list/,
+  );
 });
 
 test('rejects HTML extension download pages', async () => {

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { LanguageManager } from '../lib/language-manager.js';
-import { downloadExtension } from '../lib/extension-installer.js';
+import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
 
@@ -116,7 +116,7 @@ async function readEnabledLanguages(catalog) {
 }
 
 async function desiredExtensions() {
-  const config = JSON.parse(await readFile(extensionConfig, 'utf8'));
+  const config = validateExtensionConfiguration(JSON.parse(await readFile(extensionConfig, 'utf8')));
   const catalog = await readLanguageCatalog();
   const languages = await readEnabledLanguages(catalog);
   return {
@@ -130,8 +130,11 @@ async function setup() {
   await syncProfileSettings();
   await mkdir(extensionDir, { recursive: true });
   const config = await desiredExtensions();
-  for (const id of config.enabled) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', id, '--force']);
+  const remote = config.enabled.filter(isRemoteExtensionUrl);
+  const marketplace = config.enabled.filter(value => !isRemoteExtensionUrl(value));
+  for (const id of marketplace) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', id, '--force']);
   for (const id of config.disabled) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', id]);
+  for (const url of remote) await installRemoteExtension(url);
   console.log(`${productName} is ready at ${codeData}`);
   console.log(`Enabled languages: ${config.languages.join(', ') || 'none'}`);
 }
@@ -182,6 +185,15 @@ async function changeLanguage(language, enable) {
     }
     console.log(`${pack.name} support is ${wasEnabled ? 'disabled' : 'already disabled'} in ${productName}.`);
     console.log(`Downloaded toolchains and workspace files were kept. Restart any open ${productName} windows to finish disabling this language.`);
+  }
+}
+
+async function installRemoteExtension(url) {
+  const downloaded = await downloadExtension(url);
+  try {
+    runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', downloaded.path, '--force']);
+  } finally {
+    await downloaded.cleanup();
   }
 }
 

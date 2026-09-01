@@ -139,6 +139,15 @@ three-platform generated installation guide, and CLI help, and passed branded
 shortcut cleanup coverage. Automated coverage also verifies the default
 JavaScript/TypeScript selection, numbered and named parsing, exact-set
 synchronization, and deselected-extension cleanup. Default Windows, macOS, and
-Linux archives also built successfully. Real desktop shortcut/icon validation
+Linux archives also built successfully, including the no-target all-platform
+build path. Real desktop shortcut/icon validation
 for branded Windows, macOS, and Linux installers remains to be performed on
 those platforms.
+
+The subsequent extension-manifest release change was also packaging-only and
+did not require repeating the real-editor language matrix. Automated coverage
+verified that `extensions.json` accepts Marketplace IDs together with HTTPS
+VSIX URLs, rejects insecure or disabled-list URLs, and that repeated
+`--extension-url` arguments are de-duplicated in the staged archive manifest.
+The source manifest remains unchanged. The no-target build path produced all
+three OS archives with both requested URLs present in each staged manifest.

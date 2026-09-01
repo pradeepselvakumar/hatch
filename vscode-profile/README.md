@@ -1,5 +1,19 @@
 # Language catalog reference
 
+## Base extension configuration
+
+`extensions.json` defines extensions synchronized during every setup. The
+`enabled` array accepts VS Code Marketplace IDs and direct HTTPS URLs to VSIX
+files. Hatch installs Marketplace IDs and enabled language-pack extensions
+first, then downloads and installs each URL into its private extension
+directory. Use immutable raw-file or release-asset URLs; a GitHub `blob` page
+serves HTML and will be rejected.
+
+The `disabled` array accepts Marketplace IDs only. Remote URLs cannot identify
+an installed extension reliably enough for uninstall, so they are not allowed
+there. Release-only URL entries can be appended to the staged manifest with a
+repeatable `npm run release:build -- --extension-url <https-url>` option.
+
 `languages.json` is Hatch Code's bundled language catalog. It declares which
 VS Code extensions a language needs, how Hatch detects an existing runtime,
 and which verified archives it may install when that runtime is missing. The

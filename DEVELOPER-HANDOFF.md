@@ -107,10 +107,17 @@ numbers, `all`, or `none`. Without a TTY it uses defaults unless
 `HATCH_LANGUAGES` is set. It performs one profile synchronization after
 installing any selected managed toolchains.
 
-`hatch-code install-extension <source>` accepts a local VSIX or HTTP(S) URL and
+`hatch-code install-extension <source>` accepts a local VSIX or HTTPS URL and
 installs it into Hatch's private extension directory. Remote content is rejected
 when it looks like an HTML download page, and its temporary directory is removed
 after success or failure.
+
+The base `vscode-profile/extensions.json` manifest accepts Marketplace IDs and
+direct HTTPS VSIX URLs in `enabled`; URL entries are downloaded and installed
+after Marketplace and language-pack extensions during setup. `disabled`
+accepts Marketplace IDs only. The release builder's repeatable
+`--extension-url` option appends URLs to the staged manifest without modifying
+the repository copy.
 
 ## Command surface
 
@@ -144,13 +151,18 @@ Windows uses winget for per-user Git and VS Code installations. macOS uses
 Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman and
 may require administrator permission for Git or VS Code.
 
-The release builder accepts `--name`, `--command`, `--icon`, and `--readme`. It
+The release builder accepts `--target`, `--name`, `--command`, `--icon`,
+`--readme`, and repeatable `--extension-url` values. Omitting `--target` runs
+all three target builds; each supplied extension URL is included in every
+archive. `--icon` requires one target because the accepted formats are
+OS-specific. The builder
 rewrites the staged npm bin entry and branding metadata, renames the staged CLI
 executable, and generates branded archive, installer, and desktop-launcher
 names. Icons are target-native: Windows `.ico`, macOS `.icns`, and Linux
 `.png`/`.svg`/`.xpm`. `--readme` creates a branded Markdown installation guide
 beside the archives that covers all three operating systems; the guide is not
 staged into a ZIP.
+
 Defaults remain `Hatch Code` and `hatch-code`. The builder stages only the
 target launcher/bootstrap, CLI runtime, and `vscode-profile/settings.json`,
 `extensions.json`, and `languages.json`. It
@@ -177,12 +189,13 @@ git diff --check
 ```
 
 The automated suite covers branding metadata, renamed commands, packaged icons,
-the three-platform generated installation guide,
+no-target three-archive builds, staged HTTPS extension URLs and de-duplication,
+mixed Marketplace-ID/URL manifest validation, the three-platform generated installation guide,
 branded shortcut removal, Windows command resolution and update detection,
 PATH/shortcut/uninstall isolation, arbitrary non-mutating folder opening,
 versioned readiness, shared and dependent extensions, local and remote VSIX
 installation, HTML rejection, remote catalog/toolchain verification, and
-catalog state. On 2026-09-01, `npm test` passed all 21 CLI tests (the telemetry
+catalog state. On 2026-09-01, `npm test` passed all 23 CLI tests (the telemetry
 package currently has no tests), and default Windows, macOS, and Linux release
 targets plus a branded icon-bearing archive built successfully. Real installer
 validation for branded shortcuts remains platform-dependent; the prior default

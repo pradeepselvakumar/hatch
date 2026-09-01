@@ -2,6 +2,7 @@
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
+import { spawnSync } from 'node:child_process';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,8 +11,7 @@ const targetNames = new Map([
   ['macos', 'macOS'],
   ['linux', 'Linux'],
 ]);
-const defaultTarget = { win32: 'windows', darwin: 'macos', linux: 'linux' }[process.platform];
-const valueOptions = new Set(['--target', '--name', '--command', '--icon']);
+const valueOptions = new Set(['--target', '--name', '--command', '--icon', '--extension-url']);
 const flagOptions = new Set(['--readme']);
 
 for (let index = 2; index < process.argv.length; index += 1) {
@@ -24,7 +24,7 @@ for (let index = 2; index < process.argv.length; index += 1) {
 
 function parseTarget() {
   const index = process.argv.indexOf('--target');
-  const requested = index === -1 ? defaultTarget : process.argv[index + 1]?.toLowerCase();
+  const requested = process.argv[index + 1]?.toLowerCase();
   if (!targetNames.has(requested)) {
     throw new Error('Use --target windows, macos, or linux.');
   }
@@ -39,6 +39,23 @@ function optionValue(name) {
   return value;
 }
 
+function optionValues(name) {
+  const values = [];
+  for (let index = 2; index < process.argv.length; index += 1) {
+    if (process.argv[index] === name) values.push(process.argv[index + 1]);
+  }
+  return values;
+}
+
+function validateExtensionUrl(value) {
+  let parsed;
+  try { parsed = new URL(value); }
+  catch { throw new Error(`Invalid --extension-url: ${value}`); }
+  if (parsed.protocol !== 'https:' || !parsed.hostname || !/^https:\/\//i.test(value)) {
+    throw new Error(`--extension-url must use HTTPS: ${value}`);
+  }
+}
+
 function commandFromProductName(productName) {
   return productName.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
@@ -46,8 +63,19 @@ function commandFromProductName(productName) {
 function installationReadme(productName, productFileName, commandName) {
   return `# ${productName} Installation Guide
 
+## What is ${productName}?
+
+${productName} is a preconfigured Visual Studio Code environment for learning
+and writing software. It provides an isolated editor profile, selected language
+support, and managed development tools without changing your normal VS Code
+settings. You can open existing project folders, and ${productName} will not
+take ownership of or rewrite those projects merely because you open them.
+
+## Installation
+
 Choose the ZIP for your operating system, download it, and extract the entire
-archive before running the installer.
+archive before running the installer. Setup requires internet access and
+installs the editor extensions configured by the release maintainer.
 
 ## Windows
 
@@ -219,11 +247,27 @@ async function createZip(source, destination, modeForFile) {
   await writeFile(destination, Buffer.concat([...localParts, centralDirectory, end]));
 }
 
+if (!process.argv.includes('--target')) {
+  if (process.argv.includes('--icon')) throw new Error('--icon requires --target because each operating system uses a different icon format.');
+  const requestedReadme = process.argv.includes('--readme');
+  const forwardedArguments = process.argv.slice(2).filter(argument => argument !== '--readme');
+  for (const [index, target] of [...targetNames.keys()].entries()) {
+    const arguments_ = [fileURLToPath(import.meta.url), ...forwardedArguments, '--target', target];
+    if (requestedReadme && index === 0) arguments_.push('--readme');
+    const result = spawnSync(process.execPath, arguments_, { stdio: 'inherit' });
+    if (result.error) throw result.error;
+    if (result.status !== 0) process.exit(result.status || 1);
+  }
+  process.exit(0);
+}
+
 const target = parseTarget();
 const productName = optionValue('--name') || 'Hatch Code';
 const commandName = optionValue('--command') || commandFromProductName(productName);
 const iconArgument = optionValue('--icon');
+const extensionUrls = optionValues('--extension-url');
 const generateReadme = process.argv.includes('--readme');
+for (const url of extensionUrls) validateExtensionUrl(url);
 validateBranding(productName, commandName, iconArgument, target);
 const iconSource = iconArgument ? resolve(iconArgument) : null;
 if (iconSource) {
@@ -264,6 +308,13 @@ for (const item of [...commonReleaseFiles, ...platformReleaseFiles[target]]) {
   const destination = join(stagingRoot, item);
   await mkdir(dirname(destination), { recursive: true });
   await copyFile(join(repositoryRoot, item), destination);
+}
+
+if (extensionUrls.length > 0) {
+  const stagedExtensionsPath = join(stagingRoot, 'vscode-profile', 'extensions.json');
+  const stagedExtensions = JSON.parse(await readFile(stagedExtensionsPath, 'utf8'));
+  stagedExtensions.enabled = [...new Set([...stagedExtensions.enabled, ...extensionUrls])];
+  await writeFile(stagedExtensionsPath, `${JSON.stringify(stagedExtensions, null, 2)}\n`);
 }
 
 const stagedPackagePath = join(stagingRoot, 'cli', 'package.json');

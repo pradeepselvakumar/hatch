@@ -29,14 +29,22 @@ The student release contains one launcher for its target operating system:
 
 The installer provisions a private Node.js 24 LTS runtime, copies Hatch's
 runtime files to `~/.hatch/app`, installs Git and VS Code if needed, and creates
-a **Hatch Code** desktop shortcut. During an interactive installation it asks
-which language packs to enable; pressing Enter accepts the default
-JavaScript/TypeScript support. After installation succeeds, the downloaded ZIP
-and extracted installer directory can be deleted.
+a **Hatch Code** desktop shortcut. It also installs the extensions configured
+in the release. During an interactive installation it asks which language
+packs to enable; pressing Enter accepts the default JavaScript/TypeScript
+support. After installation succeeds, the downloaded ZIP and extracted
+installer directory can be deleted.
 
 Release builders can brand the installed command and desktop shortcut without
 editing source files. Run release commands from the repository root (the folder
-containing the root `package.json`). For example:
+containing the root `package.json`). Omitting `--target` builds Windows, macOS,
+and Linux ZIPs together:
+
+```bash
+npm run release:build -- --name "Campus Code" --command campus-code --readme
+```
+
+Use `--target` for a single operating system or when supplying its native icon:
 
 ```bash
 npm run release:build -- --target windows --name "Campus Code" --icon ./campus.ico --readme
@@ -49,6 +57,20 @@ for macOS, or `.png`, `.svg`, or `.xpm` for Linux. Omitting the branding options
 preserves all existing Hatch Code names. `--readme` also writes
 `Campus-Code-README.md` beside the ZIPs with branded installation instructions
 for Windows, macOS, and Linux.
+
+Base extensions are configured in `vscode-profile/extensions.json`. Entries in
+`enabled` may be VS Code Marketplace IDs or direct HTTPS URLs to VSIX files;
+URL extensions are downloaded and installed at the end of setup. Entries in
+`disabled` must be Marketplace IDs. To add release-specific URLs without
+editing the source manifest, repeat `--extension-url` during the build:
+
+```bash
+npm run release:build -- --name "Campus Code" --extension-url https://github.com/owner/repository/releases/download/v1.0.0/first.vsix --extension-url https://example.edu/second.vsix
+```
+
+With no `--target`, each URL is included in all three ZIPs. The option changes
+only the staged `extensions.json`; it does not rewrite the repository copy.
+Use a direct raw-file or release-asset URL, not a GitHub `blob` page.
 
 For repository development, install Node.js 18 or later and VS Code, then run:
 
