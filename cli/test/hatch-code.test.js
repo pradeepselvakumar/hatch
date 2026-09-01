@@ -101,9 +101,10 @@ test('removes branded desktop shortcuts including a macOS app bundle', async () 
   }
 });
 
-test('builds a branded release with a renamed command and packaged icon', async () => {
+test('builds a branded release with a renamed command, packaged icon, and installation readme', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-branded-release-'));
   const archive = join(repositoryRoot, 'release', 'dist', 'Campus-Code-Test-Linux.zip');
+  const readme = join(repositoryRoot, 'release', 'dist', 'Campus-Code-Test-README.md');
   try {
     const wrongIconType = spawnSync(process.execPath, [
       join(repositoryRoot, 'release', 'build-release.mjs'),
@@ -119,6 +120,7 @@ test('builds a branded release with a renamed command and packaged icon', async 
       '--name', 'Campus Code Test',
       '--command', 'campus-code',
       '--icon', join(repositoryRoot, 'release', 'test', 'fixtures', 'icon.svg'),
+      '--readme',
     ], { cwd: repositoryRoot, encoding: 'utf8' });
     assert.equal(built.status, 0, built.stderr);
     const extracted = spawnSync('tar', ['-xf', archive, '-C', temporary], { encoding: 'utf8' });
@@ -140,8 +142,20 @@ test('builds a branded release with a renamed command and packaged icon', async 
     assert.equal(help.status, 0, help.stderr);
     assert.match(help.stdout, /Usage: campus-code \[folder\]/);
     assert.match(help.stdout, /Remove Campus Code Test from this user account/);
+
+    const instructions = await readFile(readme, 'utf8');
+    assert.match(instructions, /^# Campus Code Test Installation Guide/);
+    assert.match(instructions, /Campus-Code-Test-Windows\.zip/);
+    assert.match(instructions, /Install Campus Code Test\.cmd/);
+    assert.match(instructions, /Campus-Code-Test-macOS\.zip/);
+    assert.match(instructions, /Install Campus Code Test\.command/);
+    assert.match(instructions, /Campus-Code-Test-Linux\.zip/);
+    assert.match(instructions, /Install Campus Code Test\.desktop/);
+    assert.match(instructions, /Press Enter to accept the default JavaScript\/TypeScript support/);
+    assert.match(instructions, /^    campus-code$/m);
   } finally {
     await rm(archive, { force: true });
+    await rm(readme, { force: true });
     await rm(temporary, { recursive: true, force: true });
   }
 });

@@ -134,8 +134,8 @@ The branding and installer language-selection changes do not alter a language
 pack, runtime, compiler, debugger, or editor extension, so the real-editor
 language matrix above was not repeated. Automated tests built and extracted an
 icon-bearing `Campus Code Test` Linux archive, verified its renamed
-`campus-code` executable, branding
-metadata, installer name, icon payload, and CLI help, and passed branded
+`campus-code` executable, branding metadata, installer name, icon payload,
+three-platform generated installation guide, and CLI help, and passed branded
 shortcut cleanup coverage. Automated coverage also verifies the default
 JavaScript/TypeScript selection, numbered and named parsing, exact-set
 synchronization, and deselected-extension cleanup. Default Windows, macOS, and

@@ -144,10 +144,13 @@ Windows uses winget for per-user Git and VS Code installations. macOS uses
 Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman and
 may require administrator permission for Git or VS Code.
 
-The release builder accepts `--name`, `--command`, and `--icon`. It rewrites the
-staged npm bin entry and branding metadata, renames the staged CLI executable,
-and generates branded archive, installer, and desktop-launcher names. Icons are
-target-native: Windows `.ico`, macOS `.icns`, and Linux `.png`/`.svg`/`.xpm`.
+The release builder accepts `--name`, `--command`, `--icon`, and `--readme`. It
+rewrites the staged npm bin entry and branding metadata, renames the staged CLI
+executable, and generates branded archive, installer, and desktop-launcher
+names. Icons are target-native: Windows `.ico`, macOS `.icns`, and Linux
+`.png`/`.svg`/`.xpm`. `--readme` creates a branded Markdown installation guide
+beside the archives that covers all three operating systems; the guide is not
+staged into a ZIP.
 Defaults remain `Hatch Code` and `hatch-code`. The builder stages only the
 target launcher/bootstrap, CLI runtime, and `vscode-profile/settings.json`,
 `extensions.json`, and `languages.json`. It
@@ -174,6 +177,7 @@ git diff --check
 ```
 
 The automated suite covers branding metadata, renamed commands, packaged icons,
+the three-platform generated installation guide,
 branded shortcut removal, Windows command resolution and update detection,
 PATH/shortcut/uninstall isolation, arbitrary non-mutating folder opening,
 versioned readiness, shared and dependent extensions, local and remote VSIX

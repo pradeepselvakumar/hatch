@@ -35,17 +35,20 @@ JavaScript/TypeScript support. After installation succeeds, the downloaded ZIP
 and extracted installer directory can be deleted.
 
 Release builders can brand the installed command and desktop shortcut without
-editing source files. For example:
+editing source files. Run release commands from the repository root (the folder
+containing the root `package.json`). For example:
 
 ```bash
-npm run release:build -- --target windows --name "Campus Code" --icon ./campus.ico
+npm run release:build -- --target windows --name "Campus Code" --icon ./campus.ico --readme
 ```
 
 This produces `Campus-Code-Windows.zip`, installs the derived `campus-code`
 command, and creates a **Campus Code** desktop shortcut. Use `--command` to
 override the derived command name. Icons must be `.ico` for Windows, `.icns`
 for macOS, or `.png`, `.svg`, or `.xpm` for Linux. Omitting the branding options
-preserves all existing Hatch Code names.
+preserves all existing Hatch Code names. `--readme` also writes
+`Campus-Code-README.md` beside the ZIPs with branded installation instructions
+for Windows, macOS, and Linux.
 
 For repository development, install Node.js 18 or later and VS Code, then run:
 

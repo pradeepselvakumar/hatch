@@ -11,12 +11,15 @@ const targetNames = new Map([
   ['linux', 'Linux'],
 ]);
 const defaultTarget = { win32: 'windows', darwin: 'macos', linux: 'linux' }[process.platform];
-const supportedOptions = new Set(['--target', '--name', '--command', '--icon']);
+const valueOptions = new Set(['--target', '--name', '--command', '--icon']);
+const flagOptions = new Set(['--readme']);
 
-for (let index = 2; index < process.argv.length; index += 2) {
+for (let index = 2; index < process.argv.length; index += 1) {
   const option = process.argv[index];
-  if (!supportedOptions.has(option)) throw new Error(`Unknown release option: ${option}`);
+  if (flagOptions.has(option)) continue;
+  if (!valueOptions.has(option)) throw new Error(`Unknown release option: ${option}`);
   if (!process.argv[index + 1] || process.argv[index + 1].startsWith('--')) throw new Error(`${option} requires a value.`);
+  index += 1;
 }
 
 function parseTarget() {
@@ -38,6 +41,52 @@ function optionValue(name) {
 
 function commandFromProductName(productName) {
   return productName.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+function installationReadme(productName, productFileName, commandName) {
+  return `# ${productName} Installation Guide
+
+Choose the ZIP for your operating system, download it, and extract the entire
+archive before running the installer.
+
+## Windows
+
+1. Download ${productFileName}-Windows.zip.
+2. Extract all files from the ZIP.
+3. Double-click "Install ${productName}.cmd".
+4. Keep the terminal open until setup reports that it finished.
+
+## macOS
+
+1. Download ${productFileName}-macOS.zip.
+2. Extract all files from the ZIP.
+3. Double-click "Install ${productName}.command".
+4. Keep Terminal open until setup reports that it finished.
+
+## Linux
+
+1. Download ${productFileName}-Linux.zip.
+2. Extract all files from the ZIP.
+3. Double-click "Install ${productName}.desktop".
+4. Keep the terminal open until setup reports that it finished. Some desktop
+   environments may first ask you to trust or allow launching the file.
+
+## Language support
+
+During interactive installation, select language packs using their numbers or
+IDs. Press Enter to accept the default JavaScript/TypeScript support. Use
+"all" for every listed language or "none" for no language packs.
+
+## After installation
+
+Open ${productName} from its desktop shortcut, or run this command in a new
+terminal:
+
+    ${commandName}
+
+The downloaded ZIP and extracted installer folder can be deleted after setup
+finishes successfully.
+`;
 }
 
 function validateBranding(productName, commandName, iconPath, target) {
@@ -174,6 +223,7 @@ const target = parseTarget();
 const productName = optionValue('--name') || 'Hatch Code';
 const commandName = optionValue('--command') || commandFromProductName(productName);
 const iconArgument = optionValue('--icon');
+const generateReadme = process.argv.includes('--readme');
 validateBranding(productName, commandName, iconArgument, target);
 const iconSource = iconArgument ? resolve(iconArgument) : null;
 if (iconSource) {
@@ -187,6 +237,8 @@ const productFileName = productName.replace(/\s+/g, '-');
 const releaseName = `${productFileName}-${targetNames.get(target)}`;
 const stagingRoot = join(distRoot, releaseName);
 const archivePath = join(distRoot, `${releaseName}.zip`);
+const readmePath = join(distRoot, `${productFileName}-README.md`);
+const legacyReadmePath = join(distRoot, `${productFileName}-README.txt`);
 const commonReleaseFiles = [
   'cli/bin/hatch-code.js',
   'cli/branding.json',
@@ -255,3 +307,8 @@ if (target === 'linux') executableFiles.add(launcherName);
 await createZip(stagingRoot, archivePath, (name, originalMode) => executableFiles.has(name) ? 0o755 : originalMode);
 await rm(stagingRoot, { recursive: true, force: true });
 console.log(`Created ${archivePath}`);
+if (generateReadme) {
+  await rm(legacyReadmePath, { force: true });
+  await writeFile(readmePath, installationReadme(productName, productFileName, commandName));
+  console.log(`Created ${readmePath}`);
+}
