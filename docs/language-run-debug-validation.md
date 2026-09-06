@@ -1,5 +1,11 @@
 # Language run and debug validation
 
+2026-09-05 reinstall update: Marketplace setup no longer uses `--force`.
+Automated coverage checks repeated setup without forced replacement. Pending
+Windows manual check: rerun the packaged installer with C++ already installed,
+confirm setup succeeds, then verify C++ Run/F5. No new real-editor result is
+claimed for this change.
+
 2026-09-05 profile update: `extensions.ignoreRecommendations` now silences
 extension recommendation notifications. UI validation remains pending: with the
 updated profile, open a fresh `.cpp` file and confirm no C/C++ Extension Pack

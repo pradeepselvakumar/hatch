@@ -180,6 +180,14 @@ language runtimes are explicitly preserved.
 
 ## Validation status
 
+2026-09-05: Setup no longer forces Marketplace extension updates on reinstall,
+avoiding unnecessary replacement of extensions that may be in use. Extension
+installation failures include close-and-retry guidance. Explicit VSIX installs
+retain force behavior. Regression coverage checks repeated setup arguments;
+real Windows locked-C++-extension reinstall validation remains pending. The
+Node deprecation warnings from VS Code and shell-based launch remain separate
+outstanding issues.
+
 2026-09-05: Managed settings now set `extensions.ignoreRecommendations` to
 silence optional extension-pack recommendations when opening source files.
 The C++ pack still installs `ms-vscode.cpptools`. Existing installations need

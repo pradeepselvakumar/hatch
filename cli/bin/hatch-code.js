@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { LanguageManager } from '../lib/language-manager.js';
-import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
+import { downloadExtension, extensionLabel, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
 
@@ -82,7 +82,12 @@ function runCode(args, environment = process.env) {
   const executable = useWindowsShell ? `"${resolvedCode}"` : resolvedCode;
   const result = spawnSync(executable, args, { stdio: 'inherit', shell: useWindowsShell, env: environment });
   if (result.error) throw new Error(`Could not run '${code}'. Install VS Code and add the code command to PATH, or set HATCH_CODE_BIN.`);
-  if (result.status !== 0) throw new Error(`VS Code command failed with exit code ${result.status}.`);
+  if (result.status !== 0) {
+    const recovery = args.includes('--install-extension')
+      ? ` Close all ${productName} windows and any running debug sessions, then retry. If VS Code reports a locked extension folder, restart Windows before retrying.`
+      : '';
+    throw new Error(`VS Code command failed with exit code ${result.status}.${recovery}`);
+  }
 }
 
 function runHatchCode(args, environment = process.env) {
@@ -132,7 +137,7 @@ async function setup() {
   const config = await desiredExtensions();
   const remote = config.enabled.filter(isRemoteExtensionUrl);
   const marketplace = config.enabled.filter(value => !isRemoteExtensionUrl(value));
-  for (const id of marketplace) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', id, '--force']);
+  for (const id of marketplace) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', id]);
   for (const id of config.disabled) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', id]);
   for (const url of remote) await installRemoteExtension(url);
   console.log(`${productName} is ready at ${codeData}`);
@@ -192,6 +197,7 @@ async function installRemoteExtension(url) {
   const downloaded = await downloadExtension(url);
   try {
     runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', downloaded.path, '--force']);
+    if (downloaded.label) console.log(`Extension '${downloaded.label}' was successfully installed.`);
   } finally {
     await downloaded.cleanup();
   }
@@ -377,7 +383,8 @@ async function installExtension(source) {
       if (!details.isFile()) throw new Error(`Not a VSIX file: ${path}`);
     }
     runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', path, '--force']);
-    console.log(`Extension installed in ${productName} from ${source}`);
+    const label = downloaded?.label || await extensionLabel(path);
+    console.log(label ? `Extension '${label}' was successfully installed in ${productName}.` : `Extension installed in ${productName} from ${source}`);
   } finally {
     await downloaded?.cleanup();
   }

@@ -36,6 +36,28 @@ function run(args, environment) {
   });
 }
 
+test('repeated setup does not force Marketplace extension replacement', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-repeat-setup-'));
+  try {
+    const code = await fakeCode(temporary);
+    const log = join(temporary, 'code.log');
+    const environment = { HATCH_HOME: join(temporary, 'home'), HATCH_CODE_BIN: code, FAKE_CODE_LOG: log };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = run(['setup'], environment);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const installs = (await readFile(log, 'utf8')).split(/\r?\n/).filter(line => line.includes('--install-extension'));
+    assert.ok(installs.length >= 2);
+    for (const invocation of installs) {
+      assert.doesNotMatch(invocation, /--force/);
+      assert.match(invocation, /--user-data-dir/);
+      assert.match(invocation, /--extensions-dir/);
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 test('resolves a Windows code.cmd from PATH before launching it', { skip: process.platform !== 'win32' }, async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-code-path-test-'));
   try {

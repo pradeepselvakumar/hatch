@@ -37,6 +37,11 @@ packs to enable; pressing Enter accepts the default JavaScript/TypeScript
 support. After installation succeeds, the downloaded ZIP and extracted
 installer directory can be deleted.
 
+Setup installs Marketplace extensions without forcing updates to existing
+installations. If installation reports a locked extension folder, close all
+Hatch Code windows and debug sessions and retry the installer. If the lock
+persists on Windows, restart Windows and retry before opening the editor.
+
 Release builders can brand the installed command and desktop shortcut without
 editing source files. Run release commands from the repository root (the folder
 containing the root `package.json`). Omitting `--target` builds Windows, macOS,
