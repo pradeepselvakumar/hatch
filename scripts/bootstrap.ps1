@@ -46,6 +46,24 @@ function Install-UserNode {
   $nodeExe = Join-Path $NodeHome 'node.exe'
   if (Test-Path -LiteralPath $nodeExe) { Add-UserPath $NodeHome; return }
 
+  $existingNode = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($existingNode) {
+    $existingHome = Split-Path -Parent $existingNode.Source
+    $existingNpm = Join-Path $existingHome 'npm.cmd'
+    try {
+      $version = & $existingNode.Source --version 2>$null
+      if ($LASTEXITCODE -eq 0 -and $version -match '^v24\.\d+\.\d+$' -and (Test-Path -LiteralPath $existingNpm)) {
+        & $existingNpm --version 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+          $script:NodeHome = $existingHome
+          $env:Path = "$existingHome;$env:Path"
+          Write-Host "Using existing Node.js $version at $existingHome"
+          return
+        }
+      }
+    } catch { Write-Verbose 'Existing Node.js/npm could not be used; downloading a private runtime.' }
+  }
+
   Write-Host 'Installing Node.js LTS for the current user...'
   $architecture = if ([Environment]::Is64BitOperatingSystem) { if ([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'Arm64') { 'arm64' } else { 'x64' } } else { 'x86' }
   # Node 24 is the current long-term-support release. Its manifest avoids the
@@ -162,6 +180,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $UserCodeBin 'code.cmd'))) {
 Add-UserPath $UserCodeBin
 
 Install-HatchApplication
+$env:npm_config_prefix = Join-Path $HatchHome 'npm'
 Push-Location $AppHome
 try {
   npm install --global ./cli

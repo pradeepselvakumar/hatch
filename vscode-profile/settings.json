@@ -10,6 +10,7 @@
   "workbench.welcomePage.walkthroughs.openOnInstall": false,
   "update.showReleaseNotes": false,
   "workbench.tips.enabled": false,
+  "extensions.ignoreRecommendations": true,
   "github.copilot.enable": {
     "*": false
   },

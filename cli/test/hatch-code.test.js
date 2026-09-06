@@ -650,3 +650,29 @@ test('installs a checksum-verified toolchain from an external catalog', async ()
     await rm(temporary, { recursive: true, force: true });
   }
 });
+
+test('Windows bootstrap reuses Node 24 with npm and falls back for unsuitable installations', { skip: process.platform !== 'win32' }, () => {
+  const script = `
+$ErrorActionPreference = 'Stop'
+$source = Get-Content -LiteralPath 'scripts/bootstrap.ps1' -Raw
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+$definition = $ast.Find({ param($item) $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq 'Install-UserNode' }, $true)
+Invoke-Expression $definition.Extent.Text
+function Get-Command { [pscustomobject]@{ Source = 'C:\\existing\\node.exe' } }
+function Test-Path { param($LiteralPath) return $LiteralPath -eq 'C:\\existing\\npm.cmd' }
+function C:\\existing\\node.exe { $global:LASTEXITCODE = 0; $script:TestVersion }
+function C:\\existing\\npm.cmd { $global:LASTEXITCODE = $script:NpmExit; '10.0.0' }
+function Invoke-WebRequest { throw 'DOWNLOAD_FALLBACK' }
+foreach ($case in @(@('v24.19.0', 0, $true), @('v22.0.0', 0, $false), @('v25.0.0', 0, $false), @('v24.0.0-rc.1', 0, $false), @('v24.19.0', 1, $false))) {
+  $script:NodeHome = 'C:\\disposable\\runtime\\node'
+  $script:TestVersion = $case[0]; $script:NpmExit = $case[1]
+  $fallback = $false
+  try { Install-UserNode } catch { if ($_.Exception.Message -ne 'DOWNLOAD_FALLBACK') { throw }; $fallback = $true }
+  if ($fallback -eq $case[2]) { throw "Wrong runtime selection for $case" }
+  if ($case[2] -and $NodeHome -ne 'C:\\existing') { throw 'Selected Node path was not retained' }
+}
+`;
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', script], { cwd: repositoryRoot, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});

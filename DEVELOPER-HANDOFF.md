@@ -35,7 +35,9 @@ covered by tests.
 
 Launch/setup flow:
 
-1. The bootstrap reads packaged branding, downloads a checksum-verified private Node 24 LTS runtime,
+1. The bootstrap reads packaged branding, retains an existing private runtime or
+   reuses stable Node 24.x from PATH with working adjacent npm, falling back to
+   a checksum-verified private Node 24 runtime,
    copies the packaged CLI/profile to `~/.hatch/app`, installs the CLI, ensures
    Git and VS Code exist, prompts for language support, and creates a desktop
    shortcut. A noninteractive install uses catalog defaults; `HATCH_LANGUAGES`
@@ -81,7 +83,7 @@ Node. The current managed-toolchain coverage is:
 
 | Pack | Managed coverage | Required editor/runtime capability |
 | --- | --- | --- |
-| JavaScript / TypeScript | Private Node 24 from bootstrap | Built-in JavaScript debugger; single-file TypeScript must be directly executable by Node. |
+| JavaScript / TypeScript | Existing Node 24.x or private Node 24 from bootstrap | Built-in JavaScript debugger; single-file TypeScript must be directly executable by Node. |
 | Python | CPython 3.14.6+20260728 on all six primary OS/architecture pairs | `ms-python.python` and `ms-python.debugpy`. |
 | C / C++ | GCC 16.1 / WinLibs r3 with GDB on Windows x64 only | `g++`, GDB or LLDB, and `ms-vscode.cpptools`; other platforms use existing tools. |
 | Java | Temurin 26.0.2+10 on Windows x64, macOS x64/ARM64, and Linux x64/ARM64 | `java`, `javac`, `redhat.java`, and `vscjava.vscode-java-debug`; Windows ARM64 uses an existing JDK. |
@@ -178,6 +180,21 @@ language runtimes are explicitly preserved.
 
 ## Validation status
 
+2026-09-05: Managed settings now set `extensions.ignoreRecommendations` to
+silence optional extension-pack recommendations when opening source files.
+The C++ pack still installs `ms-vscode.cpptools`. Existing installations need
+the updated application payload and a Hatch relaunch to receive this setting.
+Visual confirmation of notification suppression remains pending.
+
+2026-09-05: Bootstraps now reuse Node 24.x with adjacent working npm before
+downloading. Desktop launchers retain the selected runtime directory. Windows
+now installs the CLI beneath `HATCH_HOME/npm`, matching Unix; uninstall handles
+that private npm prefix independently of Node ownership and removes its Windows
+PATH entry. Existing system Node installations are preserved. Automated Windows
+selection tests cover reuse, older/newer majors, prereleases, and failing npm.
+All 24 CLI tests pass; Bash syntax validation passes. Real-editor validation of
+the reused-runtime path remains pending on all platforms.
+
 Run from the repository root:
 
 ```powershell
@@ -217,8 +234,9 @@ Known validation gaps and expected behavior:
   not create it during folder opening.
 - Java language activation can take roughly a minute in a clean workspace and
   briefly logs language-server mode-switch errors before becoming ready.
-- VS Code may recommend broader C++ or Java extension packs; the individual
-  extensions installed by Hatch were sufficient in validation.
+- Earlier validation observed broader C++ or Java extension-pack recommendations;
+  the individual extensions installed by Hatch were sufficient. Managed settings
+  now silence recommendation notifications; visual confirmation remains pending.
 
 ## Resume checklist
 

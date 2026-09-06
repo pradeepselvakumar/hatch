@@ -27,7 +27,9 @@ The student release contains one launcher for its target operating system:
 - macOS: `Install Hatch Code.command`
 - Linux: `Install Hatch Code.desktop`
 
-The installer provisions a private Node.js 24 LTS runtime, copies Hatch's
+The installer reuses Node.js 24.x from PATH when its accompanying npm works;
+otherwise it provisions a checksum-verified private Node.js 24 runtime. An
+existing private runtime is retained on reinstall. It copies Hatch's
 runtime files to `~/.hatch/app`, installs Git and VS Code if needed, and creates
 a **Hatch Code** desktop shortcut. It also installs the extensions configured
 in the release. During an interactive installation it asks which language
@@ -127,8 +129,9 @@ to select every pack. For unattended installation, pass a comma-separated
 selection or set `HATCH_LANGUAGES`, for example
 `HATCH_LANGUAGES=javascript,python`.
 
-JavaScript/TypeScript is enabled by default and uses Hatch's private Node.js
-runtime. Single-file TypeScript is limited to syntax that bundled Node.js can
+JavaScript/TypeScript is enabled by default and uses the selected Node.js
+runtime. Keep a reused Node installation available at its original location.
+Single-file TypeScript is limited to syntax that Node.js can
 execute directly; projects needing type checking, transformation, or bundling
 should provide their own build task.
 
@@ -188,6 +191,8 @@ Hatch launches the installed VS Code executable with private locations:
 - extensions: `~/.hatch/vscode/extensions`
 - language selection: `~/.hatch/config/languages.json`
 
+The managed profile silences extension recommendation notifications; enable
+language support through Hatch's language commands instead.
 The managed profile disables telemetry, automatic VS Code updates, Copilot,
 and agent/chat features. Hatch does not bundle a separate editor binary. On
 Windows, launching while the per-user VS Code installation is updating reports

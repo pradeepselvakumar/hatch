@@ -7,6 +7,7 @@ set -euo pipefail
 repository_root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 hatch_home="${HATCH_HOME:-$HOME/.hatch}"
 node_home="$hatch_home/runtime/node"
+node_bin="$node_home/bin"
 app_home="$hatch_home/app"
 npm_prefix="$hatch_home/npm"
 product_name='Hatch Code'
@@ -35,6 +36,18 @@ sha256() {
 
 install_user_node() {
   if [ -x "$node_home/bin/node" ]; then return; fi
+  local existing_node existing_bin existing_version
+  existing_node="$(type -P node || true)"
+  if [ -n "$existing_node" ]; then
+    existing_bin="$(cd -- "$(dirname -- "$existing_node")" && pwd)"
+    existing_version="$("$existing_node" --version 2>/dev/null || true)"
+    if [[ "$existing_version" =~ ^v24\.[0-9]+\.[0-9]+$ ]] && [ -x "$existing_bin/npm" ] && PATH="$existing_bin:$PATH" "$existing_bin/npm" --version >/dev/null 2>&1; then
+      node_bin="$existing_bin"
+      echo "Using existing Node.js $existing_version at $node_bin"
+      return
+    fi
+  fi
+  ensure_curl
   local platform manifest archive_name expected_hash version temporary archive extracted actual_hash
   platform="$(node_platform)"
   manifest="$(curl --fail --silent --show-error --location 'https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt')"
@@ -115,7 +128,7 @@ create_desktop_shortcut() {
   local desktop shortcut launcher custom_icon app executable
   launcher="$hatch_home/launch-hatch-code.sh"
   mkdir -p "$hatch_home"
-  printf '#!/usr/bin/env bash\nexport PATH=%q:$PATH\nexec %q "$@"\n' "$node_home/bin" "$npm_prefix/bin/$command_name" > "$launcher"
+  printf '#!/usr/bin/env bash\nexport PATH=%q:$PATH\nexec %q "$@"\n' "$node_bin" "$npm_prefix/bin/$command_name" > "$launcher"
   chmod +x "$launcher"
   if [ "$(uname -s)" = Darwin ]; then
     desktop="$(osascript -e 'POSIX path of (path to desktop folder)' 2>/dev/null || printf '%s/Desktop/' "$HOME")"
@@ -157,6 +170,7 @@ EOF
   fi
 }
 
+ensure_curl() {
 if ! command_exists curl; then
   case "$(uname -s)" in
     Linux)
@@ -169,11 +183,12 @@ if ! command_exists curl; then
     *) echo 'curl is required to download the private Node.js runtime.' >&2; exit 1 ;;
   esac
 fi
+}
 install_user_node
-product_name="$("$node_home/bin/node" -p "require(process.argv[1]).productName" "$repository_root/cli/branding.json")"
-command_name="$("$node_home/bin/node" -p "require(process.argv[1]).commandName" "$repository_root/cli/branding.json")"
-icon_relative_path="$("$node_home/bin/node" -p "require(process.argv[1]).iconPath || ''" "$repository_root/cli/branding.json")"
-export PATH="$node_home/bin:$npm_prefix/bin:$PATH"
+product_name="$("$node_bin/node" -p "require(process.argv[1]).productName" "$repository_root/cli/branding.json")"
+command_name="$("$node_bin/node" -p "require(process.argv[1]).commandName" "$repository_root/cli/branding.json")"
+icon_relative_path="$("$node_bin/node" -p "require(process.argv[1]).iconPath || ''" "$repository_root/cli/branding.json")"
+export PATH="$node_bin:$npm_prefix/bin:$PATH"
 
 case "$(uname -s)" in
   Darwin) install_macos ;;
@@ -188,7 +203,7 @@ esac
 
 install_hatch_application
 cd "$app_home"
-"$node_home/bin/npm" install --global --prefix "$npm_prefix" ./cli
+"$node_bin/npm" install --global --prefix "$npm_prefix" ./cli
 "$npm_prefix/bin/$command_name" configure-languages
 create_desktop_shortcut
 

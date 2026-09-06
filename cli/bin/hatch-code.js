@@ -342,7 +342,9 @@ async function configureCatalog(value) {
 async function uninstall() {
   const privateRuntime = process.platform !== 'win32' && process.execPath.startsWith(join(hatchHome, 'runtime'));
   const npm = privateRuntime ? join(dirname(process.execPath), 'npm') : (process.platform === 'win32' ? 'npm.cmd' : 'npm');
-  const npmArguments = privateRuntime
+  const installedApplication = resolve(here, '..', '..') === resolve(hatchHome, 'app')
+    && existsSync(join(hatchHome, 'npm'));
+  const npmArguments = privateRuntime || installedApplication
     ? ['uninstall', '--global', '--prefix', join(hatchHome, 'npm'), '@hatch/code']
     : ['uninstall', '--global', '@hatch/code'];
   const result = spawnSync(npm, npmArguments, { stdio: 'inherit', shell: process.platform === 'win32' });
@@ -351,6 +353,7 @@ async function uninstall() {
   await removeDesktopShortcuts({ productName });
   if (process.platform === 'win32') {
     removeWindowsUserPath(join(hatchHome, 'runtime', 'node'));
+    removeWindowsUserPath(join(hatchHome, 'npm'));
     await scheduleWindowsCleanup(hatchHome);
   } else {
     await removeHatchFiles(hatchHome);

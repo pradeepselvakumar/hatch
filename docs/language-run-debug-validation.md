@@ -1,5 +1,16 @@
 # Language run and debug validation
 
+2026-09-05 profile update: `extensions.ignoreRecommendations` now silences
+extension recommendation notifications. UI validation remains pending: with the
+updated profile, open a fresh `.cpp` file and confirm no C/C++ Extension Pack
+recommendation appears. Language extensions and toolchains are unchanged.
+
+2026-09-05 installer update: existing Node 24.x with working adjacent npm is
+reused before a private download. Windows selection regression tests and Bash
+syntax validation pass. Run/F5 and full installer checks using a reused runtime
+remain pending on Windows, macOS, and Linux; the earlier private-runtime results
+below do not validate this new installation path.
+
 Use this matrix before releasing a change to a language pack, runtime,
 compiler, debugger, or editor extension. Automated CLI tests validate catalog,
 installation, readiness, and state behavior; these checks cover VS Code UI and
