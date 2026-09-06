@@ -321,6 +321,19 @@ test('uses user-wide language state and opens arbitrary folders without modifyin
     await mkdir(workspace);
     const opened = run([workspace], environment);
     assert.equal(opened.status, 0, opened.stderr);
+    const folderLaunch = (await readFile(log, 'utf8')).trim().split(/\r?\n/).at(-1);
+    assert.match(folderLaunch, /--new-window/);
+    assert.doesNotMatch(folderLaunch, /--reuse-window/);
+    assert.match(folderLaunch, /--user-data-dir/);
+    assert.match(folderLaunch, /--extensions-dir/);
+    const settingsPath = join(hatchHome, 'vscode', 'user-data', 'User', 'settings.json');
+    const settings = JSON.parse(await readFile(settingsPath, 'utf8'));
+    assert.equal(settings['window.openFoldersInNewWindow'], 'off');
+    settings['window.openFoldersInNewWindow'] = 'on';
+    await writeFile(settingsPath, JSON.stringify(settings));
+    const reopened = run([workspace], environment);
+    assert.equal(reopened.status, 0, reopened.stderr);
+    assert.equal(JSON.parse(await readFile(settingsPath, 'utf8'))['window.openFoldersInNewWindow'], 'off');
     assert.match(await readFile(log, 'utf8'), new RegExp(workspace.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     await assert.rejects(readFile(join(workspace, '.devcontainer', 'devcontainer.json')));
 

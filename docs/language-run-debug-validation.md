@@ -1,5 +1,11 @@
 # Language run and debug validation
 
+2026-09-06 window behavior update: CLI folder launches use `--new-window` and
+the managed profile sets `window.openFoldersInNewWindow` to `off`. Automated
+coverage checks launch arguments and profile refresh. Manual UI check pending:
+open a second folder through the CLI and confirm a new Hatch window opens;
+use File > Open Folder and confirm the current Hatch window is reused.
+
 2026-09-05 reinstall update: Marketplace setup no longer uses `--force`.
 Automated coverage checks repeated setup without forced replacement. Pending
 Windows manual check: rerun the packaged installer with C++ already installed,

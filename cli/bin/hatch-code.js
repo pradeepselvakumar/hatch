@@ -154,7 +154,7 @@ async function openFolder(folderArgument) {
   else await syncProfileSettings();
   const catalog = await readLanguageCatalog();
   const environment = await languageManager.environmentFor(await readEnabledLanguages(catalog), catalog);
-  runHatchCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, folder], environment);
+  runHatchCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--new-window', folder], environment);
 }
 
 function commandWorks(command) {

@@ -7,6 +7,7 @@
   "workbench.startupEditor": "none",
   "workbench.colorTheme": "Default Dark Modern",
   "window.autoDetectColorScheme": false,
+  "window.openFoldersInNewWindow": "off",
   "workbench.welcomePage.walkthroughs.openOnInstall": false,
   "update.showReleaseNotes": false,
   "workbench.tips.enabled": false,

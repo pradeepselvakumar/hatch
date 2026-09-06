@@ -101,6 +101,9 @@ Open any existing folder without changing its contents:
 hatch-code path/to/my-work
 ```
 
+Opening a folder from the CLI creates a new Hatch Code window. Within the
+editor, **File > Open Folder** reuses the current window by default.
+
 Install a VSIX into Hatch Code's private extension directory from a local file
 or HTTPS URL:
 

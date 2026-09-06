@@ -180,6 +180,13 @@ language runtimes are explicitly preserved.
 
 ## Validation status
 
+2026-09-06: CLI folder launches now pass `--new-window`, and managed settings set
+`window.openFoldersInNewWindow` to `off` for editor Open Folder actions.
+Regression coverage checks isolated launch arguments and setting refresh on an
+existing profile. Existing installations need the updated application payload
+and a Hatch relaunch. All 25 CLI tests pass and `git diff --check` passes.
+Real-editor window behavior confirmation remains pending.
+
 2026-09-05: Setup no longer forces Marketplace extension updates on reinstall,
 avoiding unnecessary replacement of extensions that may be in use. Extension
 installation failures include close-and-retry guidance. Explicit VSIX installs
