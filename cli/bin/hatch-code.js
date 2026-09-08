@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { LanguageManager } from '../lib/language-manager.js';
+import { configureShellPath } from '../lib/shell-path.js';
 import { downloadExtension, extensionLabel, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
@@ -362,6 +363,7 @@ async function uninstall() {
     removeWindowsUserPath(join(hatchHome, 'npm'));
     await scheduleWindowsCleanup(hatchHome);
   } else {
+    await configureShellPath(hatchHome, { remove: true });
     await removeHatchFiles(hatchHome);
   }
   console.log(`${productName} has been removed. Cleanup of files still in use may finish momentarily. VS Code, Git, user workspaces, and system-installed language runtimes were left unchanged.`);

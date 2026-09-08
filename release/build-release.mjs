@@ -290,6 +290,7 @@ const commonReleaseFiles = [
   'cli/lib/language-manager.js',
   'cli/lib/language-selection.js',
   'cli/lib/uninstall.js',
+  'cli/lib/shell-path.js',
   'cli/package.json',
   'vscode-profile/extensions.json',
   'vscode-profile/languages.json',
@@ -308,6 +309,11 @@ for (const item of [...commonReleaseFiles, ...platformReleaseFiles[target]]) {
   const destination = join(stagingRoot, item);
   await mkdir(dirname(destination), { recursive: true });
   await copyFile(join(repositoryRoot, item), destination);
+  // Windows checkouts can contain CRLF; Unix interpreters require LF scripts.
+  if (target !== 'windows' && /\.(sh|js)$/.test(item)) {
+    const contents = await readFile(destination, 'utf8');
+    await writeFile(destination, contents.replace(/\r\n/g, '\n'));
+  }
 }
 
 if (extensionUrls.length > 0) {
@@ -353,7 +359,11 @@ if (target === 'macos') {
   executableFiles.add(launcherName);
   executableFiles.add('scripts/bootstrap.sh');
 }
-if (target === 'linux') executableFiles.add(launcherName);
+if (target === 'linux') {
+  executableFiles.add(launcherName);
+  executableFiles.add('scripts/bootstrap.sh');
+}
+if (target !== 'windows') executableFiles.add(`cli/bin/${stagedExecutableName}`);
 
 await createZip(stagingRoot, archivePath, (name, originalMode) => executableFiles.has(name) ? 0o755 : originalMode);
 await rm(stagingRoot, { recursive: true, force: true });

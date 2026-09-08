@@ -149,6 +149,44 @@ configured display name.
 
 ## Bootstrap, release, and uninstall
 
+2026-09-08 macOS prerequisite fix: inspect standard system/user VS Code app
+bundles before attempting a Homebrew install and export the bundled CLI as
+HATCH_CODE_BIN for setup and the saved launcher. Skip Homebrew entirely when
+both Git and VS Code exist. Isolated Bash regression checks cover an existing
+app with no code/Homebrew on PATH and installing only missing Git. Real macOS
+reinstallation against an existing system app remains pending.
+
+2026-09-07 desktop PATH fix: the Unix launcher saves the VS Code executable
+found by the installer as a default HATCH_CODE_BIN, preserving a caller's
+explicit override. This supports nonstandard editor locations with Finder's
+minimal PATH. The app harness exercises the generated launcher under a minimal
+PATH with a spaced editor path, argument forwarding, and an explicit override.
+Real Finder double-click confirmation remains pending.
+
+2026-09-07 terminal command fix: Unix bootstrap now writes a branded wrapper
+under `HATCH_HOME/bin` and registers that directory in zsh/Bash startup files
+through `cli/lib/shell-path.js`. Registration is idempotent, quotes paths, honors
+ZDOTDIR, and preserves the existing Bash login-file choice. Uninstall removes
+the exact managed PATH line and owned bin directory. It does not expose private
+Node globally. New terminal windows are required. All 27 tests pass, including
+shell registration/removal; all target releases build. Real macOS terminal and
+uninstall validation remains pending.
+
+2026-09-07 macOS shortcut update: create a desktop `.app` for every install,
+including releases without custom icons. Use the standard VS Code icon when
+available, set the branded display name and LSUIElement, and migrate a legacy
+`.command` only when its content exactly matches Hatch's generated shortcut.
+The Bash harness verifies app generation, escaped names, and selective migration;
+all 26 tests pass. All target ZIPs build. Finder launch and icon appearance still
+require real macOS verification.
+
+2026-09-07 packaging fix: macOS/Linux staged shell and JavaScript files use LF
+even when built from a Windows CRLF checkout. Git attributes also request LF
+for Unix scripts and JavaScript. Both Unix ZIPs explicitly mark the bootstrap
+and CLI entry point executable. Archive tests check packaged scripts for CR.
+Real macOS installation remains pending; this fixes the reported `pipefail`
+invalid-option error, not signing/notarization or quarantine handling.
+
 Windows uses winget for per-user Git and VS Code installations. macOS uses
 Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman and
 may require administrator permission for Git or VS Code.

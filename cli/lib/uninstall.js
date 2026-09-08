@@ -11,6 +11,7 @@ export function hatchOwnedPaths(hatchHome) {
     'toolchains',
     'tmp',
     'app',
+    'bin',
     'app-installing',
     'runtime',
     'npm',

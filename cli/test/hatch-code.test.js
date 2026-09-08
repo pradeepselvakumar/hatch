@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { prependPath } from '../lib/language-manager.js';
+import { configureShellPath } from '../lib/shell-path.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
 import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
@@ -225,6 +226,117 @@ test('builds a branded release with a renamed command, packaged icon, and instal
   }
 });
 
+test('creates a macOS app without a custom icon and migrates only its own command shortcut', async t => {
+  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+  if (spawnSync(bash, ['--version']).status !== 0) return t.skip('Bash unavailable');
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-macos-app-'));
+  try {
+    const source = await readFile(join(repositoryRoot, 'scripts/bootstrap.sh'), 'utf8');
+    const functionBody = source.slice(source.indexOf('create_desktop_shortcut() {'), source.indexOf('\nensure_curl()')).replace(/\r\n/g, '\n');
+    const harness = join(temporary, 'shortcut-test.sh');
+    await writeFile(harness, `set -euo pipefail
+HOME="$(cd "$1" && pwd)"
+hatch_home="$HOME/state"
+node_bin="$2"
+npm_prefix="$hatch_home/npm"
+app_home="$hatch_home/app"
+product_name='BHCC & Code'
+command_name=bhcc-code
+icon_relative_path=''
+uname() { printf Darwin; }
+osascript() { printf '%s/Desktop/' "$HOME"; }
+${functionBody}
+mkdir -p "$HOME/Desktop"
+mkdir -p "$HOME/editor location" "$npm_prefix/bin"
+printf '#!/bin/bash\\nprintf "%%s" "$1"\\n' > "$HOME/editor location/code"
+chmod +x "$HOME/editor location/code"
+export PATH="$HOME/editor location:$PATH"
+printf '#!/bin/bash\\nexec "$HATCH_CODE_BIN" "$@"\\n' > "$npm_prefix/bin/$command_name"
+chmod +x "$npm_prefix/bin/$command_name"
+printf '#!/usr/bin/env bash\\nexec %q "$@"\\n' "$hatch_home/launch-hatch-code.sh" > "$HOME/Desktop/$product_name.command"
+create_desktop_shortcut
+test ! -e "$HOME/Desktop/$product_name.command"
+test -x "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher"
+test "$(env -u HATCH_CODE_BIN PATH=/usr/bin:/bin "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher" 'folder with spaces')" = 'folder with spaces'
+printf '#!/bin/bash\\nprintf override\\n' > "$HOME/editor location/override"
+chmod +x "$HOME/editor location/override"
+test "$(env PATH=/usr/bin:/bin HATCH_CODE_BIN="$HOME/editor location/override" "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher")" = override
+printf 'user file' > "$HOME/Desktop/$product_name.command"
+create_desktop_shortcut
+test "$(cat "$HOME/Desktop/$product_name.command")" = 'user file'
+`);
+    const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/'), dirname(process.execPath).replace(/\\/g, '/')], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const plist = await readFile(join(temporary, 'Desktop', 'BHCC & Code.app', 'Contents', 'Info.plist'), 'utf8');
+    assert.match(plist, /<key>CFBundleDisplayName<\/key><string>BHCC &amp; Code<\/string>/);
+    assert.match(plist, /<key>LSUIElement<\/key><true\/>/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('macOS bootstrap reuses an existing app without requiring code on PATH or Homebrew', async t => {
+  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+  if (spawnSync(bash, ['--version']).status !== 0) return t.skip('Bash unavailable');
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-existing-editor-'));
+  try {
+    const source = (await readFile(join(repositoryRoot, 'scripts/bootstrap.sh'), 'utf8')).replace(/\r\n/g, '\n');
+    const body = source.slice(source.indexOf('install_macos() {'), source.indexOf('\ninstall_debian()'));
+    const harness = join(temporary, 'test.sh');
+    await writeFile(harness, `set -euo pipefail
+HOME="$(cd "$1" && pwd)"
+unset HATCH_CODE_BIN
+candidate="$HOME/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"
+mkdir -p "$(dirname "$candidate")"
+printf '#!/bin/bash\\nexit 0\\n' > "$candidate"
+chmod +x "$candidate"
+git_exists() { return 0; }
+command_exists() { return 1; }
+brew() { echo 'Unexpected Homebrew invocation' >&2; exit 99; }
+${body}
+install_macos
+test "$HATCH_CODE_BIN" = "$candidate"
+# If only Git is missing, install Git without reinstalling the existing editor.
+git_exists() { return 1; }
+command_exists() { test "$1" = brew; }
+brew() { test "$*" = 'install git'; }
+install_macos
+`);
+    const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/')], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('registers the private command path once and removes only its own shell entry', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'hatch-shell-path-'));
+  try {
+    const hatchHome = join(home, "Hatch's home");
+    const options = { home, zDotDir: home, shell: '/bin/zsh' };
+    const rc = join(home, '.zshrc');
+    const original = '# user settings\nexport EDITOR=vim\n';
+    await writeFile(rc, original);
+    await configureShellPath(hatchHome, options);
+    await configureShellPath(hatchHome, options);
+    const updated = await readFile(rc, 'utf8');
+    assert.equal(updated.split('# Hatch Code CLI').length, 2);
+    assert.ok(updated.startsWith(original));
+    assert.ok(!updated.includes('runtime'));
+    assert.ok(updated.includes(`'"'"'`));
+    await configureShellPath(hatchHome, { ...options, remove: true });
+    assert.equal(await readFile(rc, 'utf8'), original);
+    await writeFile(join(home, '.profile'), original);
+    await configureShellPath(hatchHome, { ...options, shell: '/bin/bash' });
+    await assert.rejects(stat(join(home, '.bash_profile')), { code: 'ENOENT' });
+    assert.match(await readFile(join(home, '.bashrc'), 'utf8'), /Hatch Code CLI/);
+    await configureShellPath(hatchHome, { ...options, remove: true });
+    assert.equal(await readFile(join(home, '.profile'), 'utf8'), original);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test('builds all three operating-system archives when target is omitted', async () => {
   const dist = join(repositoryRoot, 'release', 'dist');
   const outputs = [
@@ -249,6 +361,14 @@ test('builds all three operating-system archives when target is omitted', async 
     ], { cwd: repositoryRoot, encoding: 'utf8' });
     assert.equal(built.status, 0, built.stderr);
     for (const output of outputs) await stat(output);
+    for (const archive of outputs.filter(output => /-(macOS|Linux)\.zip$/.test(output))) {
+      for (const script of ['scripts/bootstrap.sh', 'cli/bin/all-targets-test.js']) {
+        const extracted = spawnSync('tar', ['-xOf', archive, script], { encoding: 'utf8' });
+        assert.equal(extracted.status, 0, extracted.stderr);
+        assert.ok(extracted.stdout.startsWith('#!'), script);
+        assert.ok(!extracted.stdout.includes('\r'), `${archive}: ${script} must use LF`);
+      }
+    }
     assert.match(built.stdout, /All-Targets-Test-Windows\.zip/);
     assert.match(built.stdout, /All-Targets-Test-macOS\.zip/);
     assert.match(built.stdout, /All-Targets-Test-Linux\.zip/);

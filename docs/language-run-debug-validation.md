@@ -1,5 +1,36 @@
 # Language run and debug validation
 
+2026-09-08 existing macOS editor: user reported Homebrew refusing installation
+because `/Applications/Visual Studio Code.app` already exists. Bootstrap now
+checks bundled CLI paths before installing. Pending real check: rerun with an
+existing app and no `code` on PATH, confirm setup reuses it, then verify desktop
+launch. Automated Bash coverage uses an isolated user Applications fixture.
+
+2026-09-07 desktop launch diagnosis: user reports the generated executable fails
+with `Could not run 'code'` under minimal PATH, while `open` from Terminal works.
+The Unix launcher now records the installer-resolved editor location. Pending:
+reinstall and double-click in Finder with VS Code outside standard Applications
+paths; confirm the isolated profile opens without Terminal.
+
+2026-09-07 Unix PATH update: isolated tests cover idempotent shell registration,
+quoted paths, existing Bash login configuration, and selective removal. Pending
+real macOS/Linux check: install with disposable Hatch state and a disposable
+user account, open a new zsh/Bash terminal, run the branded command, confirm
+private Node does not appear on the parent shell PATH, then uninstall and
+verify shell configuration cleanup. All 27 automated tests pass.
+
+2026-09-07 macOS desktop app: app bundle generation without a custom icon and
+legacy shortcut migration pass an isolated Bash harness on Windows. All 26 tests
+pass. Pending on macOS: reinstall with and without an `.icns`, confirm branded
+Finder name/icon, launch with no Terminal window into the isolated profile,
+confirm legacy shortcut migration and uninstall. No real macOS UI pass claimed.
+
+2026-09-07 packaging update: normalize macOS/Linux shell and JavaScript payloads
+to LF and explicitly preserve executable modes for their bootstrap and CLI.
+Automated archive checks cover LF output from this Windows checkout. Real macOS
+bootstrap retry and Linux installer validation remain pending; no new Run/F5
+result is claimed.
+
 2026-09-06 window behavior update: CLI folder launches use `--new-window` and
 the managed profile sets `window.openFoldersInNewWindow` to `off`. Automated
 coverage checks launch arguments and profile refresh. Manual UI check pending:

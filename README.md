@@ -27,15 +27,34 @@ The student release contains one launcher for its target operating system:
 - macOS: `Install Hatch Code.command`
 - Linux: `Install Hatch Code.desktop`
 
+If an older macOS release reports `set: pipefail: invalid option name`, its
+bootstrap script may contain Windows line endings. Rebuild the release with
+the current builder, which normalizes macOS/Linux scripts to Unix line endings.
+
 The installer reuses Node.js 24.x from PATH when its accompanying npm works;
 otherwise it provisions a checksum-verified private Node.js 24 runtime. An
 existing private runtime is retained on reinstall. It copies Hatch's
 runtime files to `~/.hatch/app`, installs Git and VS Code if needed, and creates
-a **Hatch Code** desktop shortcut. It also installs the extensions configured
+a **Hatch Code** desktop shortcut. On macOS, the desktop shortcut is an app bundle that launches
+the isolated editor without a Terminal window. It uses the supplied custom
+icon, or the VS Code icon when available in `/Applications` or `~/Applications`.
+The installer itself still runs in Terminal. The Unix launcher remembers the VS Code command found during
+installation so desktop launches do not depend on your terminal's PATH.
+Rerun the installer if you move that VS Code installation. It installs the extensions configured
 in the release. During an interactive installation it asks which language
 packs to enable; pressing Enter accepts the default JavaScript/TypeScript
 support. After installation succeeds, the downloaded ZIP and extracted
 installer directory can be deleted.
+
+On macOS/Linux, setup adds `~/.hatch/bin` (or `HATCH_HOME/bin`) to the current
+user's zsh or Bash startup files. Open a new terminal window after installing.
+This directory exposes the branded Hatch command; the selected Node runtime
+is added only inside Hatch's launcher. Uninstall removes the installer-added
+shell entry. Other shells require adding this directory to PATH manually.
+
+On macOS, setup reuses VS Code from `/Applications` or `~/Applications` even
+when `code` is not on PATH. Homebrew is required only when Git or VS Code
+needs installation.
 
 Setup installs Marketplace extensions without forcing updates to existing
 installations. If installation reports a locked extension folder, close all
