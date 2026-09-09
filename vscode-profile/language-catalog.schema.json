@@ -29,6 +29,11 @@
               "type": "array",
               "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
             },
+            "minimumCommandVersions": {
+              "type": "object",
+              "description": "Minimum stable versions for declared commands whose --version output is vMAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.",
+              "additionalProperties": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+            },
             "toolchain": {
               "type": "object",
               "required": ["version", "artifacts"],

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { prependPath } from '../lib/language-manager.js';
+import { LanguageManager, prependPath } from '../lib/language-manager.js';
 import { configureShellPath } from '../lib/shell-path.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
@@ -790,9 +790,21 @@ test('installs a checksum-verified toolchain from an external catalog', async ()
     const environment = { HATCH_HOME: hatchHome, HATCH_CODE_BIN: code };
     const configured = run(['catalog', pathToFileURL(catalogPath).href], environment);
     assert.equal(configured.status, 0, configured.stderr);
+    const unselected = run(['configure-languages', 'none'], environment);
+    assert.equal(unselected.status, 0, unselected.stderr);
+    await assert.rejects(stat(join(hatchHome, 'toolchains')), { code: 'ENOENT' });
     const added = run(['add-lang', 'toy'], environment);
     assert.equal(added.status, 0, added.stderr);
     assert.match(added.stdout, /installed at/);
+    const repeated = run(['add-lang', 'toy'], environment);
+    assert.equal(repeated.status, 0, repeated.stderr);
+    assert.doesNotMatch(repeated.stdout, /Downloading/);
+    const manager = new LanguageManager({ hatchHome, localCatalogPath: catalogPath });
+    const enabledEnvironment = await manager.environmentFor(['toy'], catalog);
+    const disabledEnvironment = await manager.environmentFor([], catalog);
+    const pathKey = Object.keys(enabledEnvironment).find(key => key.toLowerCase() === 'path');
+    assert.ok(enabledEnvironment[pathKey].includes(join(hatchHome, 'toolchains')));
+    assert.ok(!disabledEnvironment[pathKey].includes(join(hatchHome, 'toolchains')));
     const installed = join(hatchHome, 'toolchains', 'toy', '1.0', platform, 'bin', executable);
     assert.equal((await readFile(installed, 'utf8')).includes('toy 1.0'), true);
     const listed = run(['list-langs'], environment);
@@ -806,7 +818,7 @@ test('installs a checksum-verified toolchain from an external catalog', async ()
   }
 });
 
-test('Windows bootstrap reuses Node 24 with npm and falls back for unsuitable installations', { skip: process.platform !== 'win32' }, () => {
+test('Windows bootstrap reuses Node 18+ with npm and falls back for unsuitable installations', { skip: process.platform !== 'win32' }, () => {
   const script = `
 $ErrorActionPreference = 'Stop'
 $source = Get-Content -LiteralPath 'scripts/bootstrap.ps1' -Raw
@@ -819,7 +831,7 @@ function Test-Path { param($LiteralPath) return $LiteralPath -eq 'C:\\existing\\
 function C:\\existing\\node.exe { $global:LASTEXITCODE = 0; $script:TestVersion }
 function C:\\existing\\npm.cmd { $global:LASTEXITCODE = $script:NpmExit; '10.0.0' }
 function Invoke-WebRequest { throw 'DOWNLOAD_FALLBACK' }
-foreach ($case in @(@('v24.19.0', 0, $true), @('v22.0.0', 0, $false), @('v25.0.0', 0, $false), @('v24.0.0-rc.1', 0, $false), @('v24.19.0', 1, $false))) {
+foreach ($case in @(@('v24.19.0', 0, $true), @('v18.0.0', 0, $true), @('v20.0.0', 0, $true), @('v22.0.0', 0, $true), @('v25.0.0', 0, $true), @('v16.0.0', 0, $false), @('v24.0.0-rc.1', 0, $false), @('v24.19.0', 1, $false))) {
   $script:NodeHome = 'C:\\disposable\\runtime\\node'
   $script:TestVersion = $case[0]; $script:NpmExit = $case[1]
   $fallback = $false
@@ -830,4 +842,67 @@ foreach ($case in @(@('v24.19.0', 0, $true), @('v22.0.0', 0, $false), @('v25.0.0
 `;
   const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', script], { cwd: repositoryRoot, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+
+test('language runtime versions are independent of the Node running Hatch', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-runtime-version-'));
+  try {
+    const command = process.platform === 'win32' ? join(temporary, 'runtime.cmd') : join(temporary, 'runtime');
+    const manager = new LanguageManager({ hatchHome: temporary });
+    const pack = { runtimeCommands: [[command]], minimumCommandVersions: { [command]: '24.0.0' } };
+    for (const [version, ready] of [['18.20.0', false], ['22.18.0', false], ['24.0.0', true], ['24.20.0', true], ['26.0.0', true], ['24.0.0-rc.1', false], ['garbage', false]]) {
+      await writeFile(command, process.platform === 'win32' ? `@echo ${version}\r\n` : `#!/bin/sh\necho ${version}\n`);
+      if (process.platform !== 'win32') await chmod(command, 0o755);
+      assert.equal((await manager.capabilityStatus('javascript', pack)).runtimeReady, ready, version);
+    }
+    // The running Node must not make a missing PATH runtime appear ready.
+    const pathKey = Object.keys(process.env).find(key => key.toLowerCase() === 'path');
+    const savedPath = process.env[pathKey];
+    try {
+      process.env[pathKey] = temporary;
+      assert.equal((await manager.capabilityStatus('javascript', { runtimeCommands: [['node']], minimumCommandVersions: { node: '24.0.0' } })).runtimeReady, false);
+    } finally { process.env[pathKey] = savedPath; }
+  } finally { await rm(temporary, { recursive: true, force: true }); }
+});
+
+test('Unix bootstrap accepts Node 18+ without downloading a language runtime', async t => {
+  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+  if (spawnSync(bash, ['--version']).status !== 0) return t.skip('Bash unavailable');
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-bootstrap-node-'));
+  try {
+    const source = (await readFile(join(repositoryRoot, 'scripts/bootstrap.sh'), 'utf8')).replace(/\r\n/g, '\n');
+    const body = source.slice(source.indexOf('install_user_node() {'), source.indexOf('\ninstall_macos()'));
+    const harness = join(temporary, 'test.sh');
+    await writeFile(harness, `set -euo pipefail
+root="$(cd "$1" && pwd)"
+node_home="$root/private"
+mkdir -p "$root/existing node"
+printf '#!/bin/bash\\nprintf "%%s" "$TEST_NODE_VERSION"\\n' > "$root/existing node/node"
+printf '#!/bin/bash\\nexit "$TEST_NPM_EXIT"\\n' > "$root/existing node/npm"
+chmod +x "$root/existing node/node" "$root/existing node/npm"
+export TEST_NPM_EXIT=0 PATH="$root/existing node:$PATH"
+ensure_curl() { echo DOWNLOAD_FALLBACK; exit 42; }
+${body}
+for version in v18.0.0 v20.0.0 v22.0.0 v24.0.0 v26.0.0; do
+  export TEST_NODE_VERSION="$version"
+  node_bin=unset
+  install_user_node
+  test "$node_bin" = "$root/existing node"
+  test ! -e "$node_home"
+done
+for version in v16.0.0 v24.0.0-rc.1 garbage; do
+  export TEST_NODE_VERSION="$version"
+  status=0
+  (install_user_node) || status=$?
+  test "$status" = 42
+done
+export TEST_NODE_VERSION=v24.0.0 TEST_NPM_EXIT=1
+status=0
+(install_user_node) || status=$?
+test "$status" = 42
+`);
+    const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/')], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  } finally { await rm(temporary, { recursive: true, force: true }); }
 });

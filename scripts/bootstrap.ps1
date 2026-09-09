@@ -52,7 +52,7 @@ function Install-UserNode {
     $existingNpm = Join-Path $existingHome 'npm.cmd'
     try {
       $version = & $existingNode.Source --version 2>$null
-      if ($LASTEXITCODE -eq 0 -and $version -match '^v24\.\d+\.\d+$' -and (Test-Path -LiteralPath $existingNpm)) {
+      if ($LASTEXITCODE -eq 0 -and $version -match '^v(\d+)\.\d+\.\d+$' -and [int]$Matches[1] -ge 18 -and (Test-Path -LiteralPath $existingNpm)) {
         & $existingNpm --version 2>$null | Out-Null
         if ($LASTEXITCODE -eq 0) {
           $script:NodeHome = $existingHome

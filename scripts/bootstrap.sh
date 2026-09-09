@@ -41,7 +41,7 @@ install_user_node() {
   if [ -n "$existing_node" ]; then
     existing_bin="$(cd -- "$(dirname -- "$existing_node")" && pwd)"
     existing_version="$("$existing_node" --version 2>/dev/null || true)"
-    if [[ "$existing_version" =~ ^v24\.[0-9]+\.[0-9]+$ ]] && [ -x "$existing_bin/npm" ] && PATH="$existing_bin:$PATH" "$existing_bin/npm" --version >/dev/null 2>&1; then
+    if [[ "$existing_version" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]] && (( 10#${BASH_REMATCH[1]} >= 18 )) && [ -x "$existing_bin/npm" ] && PATH="$existing_bin:$PATH" "$existing_bin/npm" --version >/dev/null 2>&1; then
       node_bin="$existing_bin"
       echo "Using existing Node.js $existing_version at $node_bin"
       return

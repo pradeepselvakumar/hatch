@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
-import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
+import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -27,6 +27,14 @@ function validateCatalog(catalog) {
       if (field !== 'runtimeCommands' && pack[field] === undefined) continue;
       if (!Array.isArray(pack[field]) || !pack[field].every(group => Array.isArray(group) && group.length > 0 && group.every(item => typeof item === 'string' && item))) {
         throw new Error(`Invalid ${field} for ${id}.`);
+      }
+    }
+    if (pack.minimumCommandVersions !== undefined) {
+      if (!pack.minimumCommandVersions || typeof pack.minimumCommandVersions !== 'object' || Array.isArray(pack.minimumCommandVersions)
+        || Object.entries(pack.minimumCommandVersions).some(([command, version]) =>
+          ![...pack.runtimeCommands, ...(pack.runCommands || []), ...(pack.debugCommands || [])].flat().includes(command)
+          || typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version))) {
+        throw new Error(`Invalid minimumCommandVersions for ${id}.`);
       }
     }
     if (!pack.toolchain) continue;
@@ -67,14 +75,31 @@ async function sha256(path) {
   return hash.digest('hex');
 }
 
-function commandWorks(command, environment = process.env) {
-  if (command === 'node' && /^node(?:\.exe)?$/i.test(basename(process.execPath))) return true;
-  const result = spawnSync(command, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(command), env: environment });
-  return !result.error && result.status === 0;
+function commandWorks(command, environment = process.env, minimumVersion) {
+  let executable = command;
+  if (command === 'node') {
+    // Probe the runtime the editor will find on PATH, not the Node running Hatch.
+    const pathName = Object.keys(environment).find(name => process.platform === 'win32' ? name.toLowerCase() === 'path' : name === 'PATH');
+    executable = (environment[pathName] || '').split(process.platform === 'win32' ? ';' : ':')
+      .filter(Boolean).map(directory => join(directory.replace(/^"|"$/g, ''), process.platform === 'win32' ? 'node.exe' : 'node'))
+      .find(candidate => existsSync(candidate));
+    if (!executable) return false;
+  }
+  const result = spawnSync(executable, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable), env: environment });
+  if (result.error || result.status !== 0) return false;
+  if (!minimumVersion) return true;
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(result.stdout.trim());
+  if (!match) return false;
+  const actual = match.slice(1).map(Number);
+  const minimum = minimumVersion.split('.').map(Number);
+  for (let index = 0; index < 3; index++) {
+    if (actual[index] !== minimum[index]) return actual[index] > minimum[index];
+  }
+  return true;
 }
 
-function missingCommands(groups, environment) {
-  return (groups || []).filter(alternatives => !alternatives.some(command => commandWorks(command, environment)));
+function missingCommands(groups, environment, minimumVersions = {}) {
+  return (groups || []).filter(alternatives => !alternatives.some(command => commandWorks(command, environment, minimumVersions[command])));
 }
 
 export function prependPath(environment, entries, platform = process.platform) {
@@ -162,9 +187,9 @@ export class LanguageManager {
   async capabilityStatus(id, pack) {
     const managedEnvironment = this.managedEnvironment(id, pack);
     const environment = managedEnvironment || process.env;
-    const runtimeMissing = missingCommands(pack.runtimeCommands, environment);
-    const runMissing = missingCommands(pack.runCommands, environment);
-    const debugMissing = missingCommands(pack.debugCommands, environment);
+    const runtimeMissing = missingCommands(pack.runtimeCommands, environment, pack.minimumCommandVersions);
+    const runMissing = missingCommands(pack.runCommands, environment, pack.minimumCommandVersions);
+    const debugMissing = missingCommands(pack.debugCommands, environment, pack.minimumCommandVersions);
     const runtimeReady = runtimeMissing.length === 0;
     const runReady = runtimeReady && runMissing.length === 0;
     const debugReady = runReady && debugMissing.length === 0;

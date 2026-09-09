@@ -36,7 +36,7 @@ covered by tests.
 Launch/setup flow:
 
 1. The bootstrap reads packaged branding, retains an existing private runtime or
-   reuses stable Node 24.x from PATH with working adjacent npm, falling back to
+   reuses stable Node 18+ from PATH with working adjacent npm, falling back to
    a checksum-verified private Node 24 runtime,
    copies the packaged CLI/profile to `~/.hatch/app`, installs the CLI, ensures
    Git and VS Code exist, prompts for language support, and creates a desktop
@@ -78,12 +78,13 @@ VS Code executable; it does not ship a private editor binary.
 
 ## Languages and readiness
 
-JavaScript/TypeScript is enabled by default because the bootstrap supplies
-Node. The current managed-toolchain coverage is:
+JavaScript/TypeScript is enabled by default. Its Node requirement is checked
+independently when selected; Hatch itself needs only Node 18+.
+The current managed-toolchain coverage is:
 
 | Pack | Managed coverage | Required editor/runtime capability |
 | --- | --- | --- |
-| JavaScript / TypeScript | Existing Node 24.x or private Node 24 from bootstrap | Built-in JavaScript debugger; single-file TypeScript must be directly executable by Node. |
+| JavaScript / TypeScript | Existing Node 24+ or managed Node 24.20.0 on all six primary OS/architecture pairs | Built-in JavaScript debugger; single-file TypeScript must be directly executable by Node. |
 | Python | CPython 3.14.6+20260728 on all six primary OS/architecture pairs | `ms-python.python` and `ms-python.debugpy`. |
 | C / C++ | GCC 16.1 / WinLibs r3 with GDB on Windows x64 only | `g++`, GDB or LLDB, and `ms-vscode.cpptools`; other platforms use existing tools. |
 | Java | Temurin 26.0.2+10 on Windows x64, macOS x64/ARM64, and Linux x64/ARM64 | `java`, `javac`, `redhat.java`, and `vscjava.vscode-java-debug`; Windows ARM64 uses an existing JDK. |
@@ -217,6 +218,23 @@ uses deferred cleanup for in-use files. Git, VS Code, workspaces, and system
 language runtimes are explicitly preserved.
 
 ## Validation status
+
+2026-09-08 Node separation: installer reuse now accepts stable Node 18+ with
+working npm. The JavaScript/TypeScript pack independently requires Node 24+
+through the declarative `minimumCommandVersions` field, with pinned Node
+24.20.0 artifacts from the official Node checksum manifest for all six primary
+targets. Version checks probe the editor PATH rather than assuming the Node
+running Hatch satisfies a language requirement. Managed runtimes are exposed
+only for enabled packs, and removal preserves downloads.
+
+All 30 automated tests pass, including Windows/Unix installer version boundaries,
+language version checks, no-selection download avoidance, repeat installation,
+and enabled-only toolchain PATH handling. All three release ZIPs build and Bash
+syntax validation passes. An isolated Windows x64 check using real Node 18.20.8
+ran `configure-languages none` without creating toolchains, then downloaded and
+verified Node 24.20.0 through `add-lang javascript`; repeated add reused it and
+remove preserved it. VS Code was stubbed for this lifecycle check. Native editor
+Run/F5 and macOS/Linux runtime validation still need to be performed.
 
 2026-09-06: CLI folder launches now pass `--new-window`, and managed settings set
 `window.openFoldersInNewWindow` to `off` for editor Open Folder actions.

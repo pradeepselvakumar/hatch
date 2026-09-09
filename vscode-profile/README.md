@@ -55,6 +55,13 @@ Each pack supports these settings:
 - `debugCommands` (optional): Additional command groups required to debug code.
   Runtime and run readiness are prerequisites for debug readiness. Debugger
   command checks cover native tools such as GDB or LLDB.
+- `minimumCommandVersions` (optional): Maps declared command names to minimum
+  stable versions, such as `{"node": "24.0.0"}`. The command's `--version` output
+  must be exactly `vMAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH`; prereleases are
+  rejected. Without this field, only successful command execution is checked.
+  The JavaScript pack uses this to distinguish its student runtime from Hatch's
+  own Node 18+ requirement. Node is checked on the editor's PATH, not inferred
+  from the process running Hatch.
 - `toolchain` (optional): A runtime/compiler Hatch can download when
   `runtimeCommands` is not satisfied by the existing `PATH`.
 

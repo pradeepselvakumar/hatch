@@ -1,5 +1,14 @@
 # Language run and debug validation
 
+2026-09-08 Node separation validation: Windows x64 Hatch CLI ran on Node 18.20.8
+in `.hatch/validation/node-separation/home`. `configure-languages none` created
+no toolchains. `add-lang javascript` downloaded checksum-verified Node 24.20.0,
+reported runtime/run/debug command readiness, and a second add made no download.
+Removal preserved the installed runtime. Its Node executable also ran a typed
+TypeScript fixture successfully (`TS_OK`). VS Code was stubbed in this check;
+it does not establish actual editor Run/F5 or extension readiness. Full editor
+checks with separate Hatch/student runtimes remain pending on every platform.
+
 2026-09-08 existing macOS editor: user reported Homebrew refusing installation
 because `/Applications/Visual Studio Code.app` already exists. Bootstrap now
 checks bundled CLI paths before installing. Pending real check: rerun with an

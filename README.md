@@ -31,7 +31,7 @@ If an older macOS release reports `set: pipefail: invalid option name`, its
 bootstrap script may contain Windows line endings. Rebuild the release with
 the current builder, which normalizes macOS/Linux scripts to Unix line endings.
 
-The installer reuses Node.js 24.x from PATH when its accompanying npm works;
+The installer reuses stable Node.js 18 or newer from PATH when its accompanying npm works;
 otherwise it provisions a checksum-verified private Node.js 24 runtime. An
 existing private runtime is retained on reinstall. It copies Hatch's
 runtime files to `~/.hatch/app`, installs Git and VS Code if needed, and creates
@@ -156,8 +156,13 @@ to select every pack. For unattended installation, pass a comma-separated
 selection or set `HATCH_LANGUAGES`, for example
 `HATCH_LANGUAGES=javascript,python`.
 
-JavaScript/TypeScript is enabled by default and uses the selected Node.js
-runtime. Keep a reused Node installation available at its original location.
+JavaScript/TypeScript is enabled by default. Selecting this pack checks for
+Node.js 24 or newer separately from the runtime used to install and run Hatch.
+If needed, it installs checksum-verified Node.js 24.20.0 under
+`~/.hatch/toolchains/javascript` and uses it only for Hatch-launched processes.
+Selecting other languages or `none` does not install this language runtime.
+A compatible Hatch runtime can serve both purposes without a second download.
+Keep a reused Node installation available at its original location.
 Single-file TypeScript is limited to syntax that Node.js can
 execute directly; projects needing type checking, transformation, or bundling
 should provide their own build task.
