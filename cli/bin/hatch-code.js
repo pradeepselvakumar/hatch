@@ -81,7 +81,12 @@ function runCode(args, environment = process.env) {
   const useWindowsShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(code);
   const resolvedCode = useWindowsShell ? resolveWindowsCommand(code, environment) : code;
   const executable = useWindowsShell ? `"${resolvedCode}"` : resolvedCode;
-  const result = spawnSync(executable, args, { stdio: 'inherit', shell: useWindowsShell, env: environment });
+  // Node joins shell arguments without quoting them. Keep each path intact
+  // when invoking VS Code's Windows batch wrapper.
+  const commandArgs = useWindowsShell
+    ? args.map(argument => /^[a-zA-Z0-9_.:@/=-]+$/.test(argument) ? argument : `"${argument.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/g, '$1$1')}"`)
+    : args;
+  const result = spawnSync(executable, commandArgs, { stdio: 'inherit', shell: useWindowsShell, env: environment });
   if (result.error) throw new Error(`Could not run '${code}'. Install VS Code and add the code command to PATH, or set HATCH_CODE_BIN.`);
   if (result.status !== 0) {
     const recovery = args.includes('--install-extension')
@@ -132,16 +137,34 @@ async function desiredExtensions() {
     languages,
   };
 }
+async function trySetupExtension(source, action, operation) {
+  try {
+    await operation();
+    return true;
+  } catch (error) {
+    console.warn(`Could not ${action} extension '${source}': ${error.message}`);
+    console.warn(`Continuing ${productName} setup. Some extension features may be unavailable. Run ${commandName} setup to retry.`);
+    return false;
+  }
+}
+
 async function setup() {
   await syncProfileSettings();
   await mkdir(extensionDir, { recursive: true });
   const config = await desiredExtensions();
   const remote = config.enabled.filter(isRemoteExtensionUrl);
   const marketplace = config.enabled.filter(value => !isRemoteExtensionUrl(value));
-  for (const id of marketplace) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', id]);
-  for (const id of config.disabled) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', id]);
-  for (const url of remote) await installRemoteExtension(url);
-  console.log(`${productName} is ready at ${codeData}`);
+  let extensionFailures = 0;
+  for (const id of marketplace) {
+    if (!await trySetupExtension(id, 'install', () => runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', id]))) extensionFailures++;
+  }
+  for (const id of config.disabled) {
+    if (!await trySetupExtension(id, 'uninstall', () => runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', id]))) extensionFailures++;
+  }
+  for (const url of remote) {
+    if (!await trySetupExtension(url, 'install', () => installRemoteExtension(url))) extensionFailures++;
+  }
+  console.log(`${productName} ${extensionFailures ? 'setup completed with extension warnings' : 'is ready'} at ${codeData}`);
   console.log(`Enabled languages: ${config.languages.join(', ') || 'none'}`);
 }
 
@@ -244,7 +267,7 @@ async function configureLanguages(selection) {
     .filter(id => !selected.includes(id))
     .flatMap(id => catalog.packs[id].extensions);
   for (const extension of [...new Set(removedExtensions)].reverse()) {
-    if (!stillNeeded.has(extension)) runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', extension]);
+    if (!stillNeeded.has(extension)) await trySetupExtension(extension, 'uninstall', () => runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', extension]));
   }
 
   const installed = await installedExtensionIds();

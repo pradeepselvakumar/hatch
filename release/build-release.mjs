@@ -346,10 +346,12 @@ if (iconArgument) {
 }
 await writeFile(join(stagingRoot, 'cli', 'branding.json'), `${JSON.stringify({ productName, commandName, iconPath: packagedIconPath }, null, 2)}\n`);
 
+const linuxInstallCommand = 'exec "$(dirname "$1")/scripts/bootstrap.sh"';
+const linuxInstallArgument = '"' + linuxInstallCommand.replace(/[\\"`$]/g, character => '\\' + character).replace(/\\/g, '\\\\') + '"';
 const launchers = {
   windows: [`Install ${productName}.cmd`, '@echo off\r\ncall "%~dp0scripts\\bootstrap.cmd"\r\n'],
   macos: [`Install ${productName}.command`, '#!/usr/bin/env bash\nscript_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec /usr/bin/env bash "$script_dir/scripts/bootstrap.sh"\n'],
-  linux: [`Install ${productName}.desktop`, `[Desktop Entry]\nType=Application\nVersion=1.0\nName=Install ${productName}\nComment=Install ${productName} and its prerequisites\nExec=sh -c 'exec "$(dirname "$1")/scripts/bootstrap.sh"' dummy %k\nTerminal=true\nCategories=Development;Education;\n`],
+  linux: [`Install ${productName}.desktop`, `[Desktop Entry]\nType=Application\nVersion=1.0\nName=Install ${productName}\nComment=Install ${productName} and its prerequisites\nExec=sh -c ${linuxInstallArgument} dummy %k\nTerminal=true\nCategories=Development;Education;\n`],
 };
 const [launcherName, launcherContents] = launchers[target];
 await writeFile(join(stagingRoot, launcherName), launcherContents, { mode: 0o755 });

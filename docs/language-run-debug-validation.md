@@ -1,5 +1,30 @@
 # Language run and debug validation
 
+2026-09-10 spaced homes: native Windows CLI tests use a disposable spaced
+USERPROFILE and record exact editor arguments for setup and folder launch.
+Mac app and Linux shortcut/terminal launchers execute in an isolated Bash
+harness with a spaced HOME. Linux desktop entry quoting was corrected for both
+installation and launch. Pending on real macOS/Linux: install from a spaced
+download directory into a spaced home, double-click installer and desktop
+shortcut, run the terminal command, and uninstall. Windows full bootstrap and
+desktop shortcut validation under a spaced user profile also remains pending.
+
+2026-09-10 extension warnings: isolated CLI regression checks verify setup and
+language configuration complete despite extension command/download failures.
+Pending native installer check: cause one extension installation to fail,
+confirm its error is visible and remaining extensions are attempted, and verify
+setup creates the desktop shortcut and Hatch launches. Retry with `hatch-code
+setup` after resolving the failure. No new editor Run/F5 validation is claimed.
+
+2026-09-10 Homebrew bootstrap: all 31 automated tests pass, including isolated
+Bash checks for installing missing Homebrew, continuing with missing Git,
+reusing Homebrew, and stopping on download/install/discovery failure. The macOS
+ZIP rebuild passes. No real Homebrew installation was attempted on this Windows
+host. Pending on disposable macOS accounts: fresh installation with Homebrew
+absent, reuse outside PATH at Intel/Apple Silicon standard prefixes, cancellation
+or administrator-authentication failure, and successful Hatch setup/desktop
+launch afterward. Confirm Hatch uninstall leaves Homebrew intact.
+
 2026-09-08 Node separation validation: Windows x64 Hatch CLI ran on Node 18.20.8
 in `.hatch/validation/node-separation/home`. `configure-languages none` created
 no toolchains. `add-lang javascript` downloaded checksum-verified Node 24.20.0,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +59,43 @@ test('repeated setup does not force Marketplace extension replacement', async ()
   }
 });
 
+test('setup finishes after Marketplace, removal, and remote extension failures', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-extension-failures-'));
+  try {
+    const app = join(temporary, 'app');
+    await cp(join(repositoryRoot, 'cli'), join(app, 'cli'), { recursive: true });
+    await cp(join(repositoryRoot, 'vscode-profile'), join(app, 'vscode-profile'), { recursive: true });
+    await writeFile(join(app, 'vscode-profile', 'extensions.json'), JSON.stringify({
+      enabled: ['test.first', 'test.second', 'https://127.0.0.1:1/missing.vsix', 'https://127.0.0.1:1/last.vsix'],
+      disabled: ['test.disabled'],
+    }));
+    const code = await fakeCode(temporary);
+    const contents = await readFile(code, 'utf8');
+    await writeFile(code, contents.replace(process.platform === 'win32' ? 'exit /b 0' : 'exit 0', process.platform === 'win32' ? 'echo Simulated extension failure\r\nexit /b 7' : 'echo Simulated extension failure >&2\nexit 7'));
+    const home = join(temporary, 'home');
+    const log = join(temporary, 'code.log');
+    for (const args of [['setup'], ['configure-languages', 'none']]) {
+      const result = spawnSync(process.execPath, [join(app, 'cli', 'bin', 'hatch-code.js'), ...args], {
+        encoding: 'utf8', env: { ...process.env, HATCH_HOME: home, HATCH_CODE_BIN: code, FAKE_CODE_LOG: log },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout + result.stderr, /Simulated extension failure/);
+      for (const source of ['test.first', 'test.second', 'test.disabled', 'missing.vsix', 'last.vsix']) assert.ok(result.stderr.includes(source), result.stderr);
+      assert.match(result.stdout, /setup completed with extension warnings/);
+      assert.match(result.stderr, /hatch-code setup to retry/);
+      if (args[0] === 'configure-languages') assert.match(result.stdout, /Language support configured: none/);
+    }
+    assert.match(await readFile(log, 'utf8'), /--install-extension test.second/);
+    assert.ok(await stat(join(home, 'vscode', 'user-data', 'User', 'settings.json')));
+    const explicit = spawnSync(process.execPath, [join(app, 'cli', 'bin', 'hatch-code.js'), 'install-extension', 'https://127.0.0.1:1/missing.vsix'], {
+      encoding: 'utf8', env: { ...process.env, HATCH_HOME: home, HATCH_CODE_BIN: code },
+    });
+    assert.notEqual(explicit.status, 0);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 test('resolves a Windows code.cmd from PATH before launching it', { skip: process.platform !== 'win32' }, async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-code-path-test-'));
   try {
@@ -76,6 +113,36 @@ test('resolves a Windows code.cmd from PATH before launching it', { skip: proces
     const result = run(['setup'], environment);
     assert.equal(result.status, 0, result.stderr);
     assert.match(await readFile(log, 'utf8'), /--install-extension/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('default home with spaces preserves exact editor arguments during setup and launch', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch user home '));
+  try {
+    const recorder = join(temporary, 'record arguments.cjs');
+    const log = join(temporary, 'arguments.jsonl');
+    await writeFile(recorder, 'require("fs").appendFileSync(process.env.FAKE_CODE_LOG, JSON.stringify(process.argv.slice(2)) + "\\n");');
+    const code = await fakeCode(temporary);
+    await writeFile(code, process.platform === 'win32'
+      ? `@echo off\r\n"${process.execPath}" "${recorder}" %*\r\n`
+      : `#!/bin/sh\nexec '${process.execPath.replace(/'/g, "'\\''")}' '${recorder.replace(/'/g, "'\\''")}' "$@"\n`);
+    const environment = { ...process.env, HOME: temporary, USERPROFILE: temporary, HATCH_CODE_BIN: code, FAKE_CODE_LOG: log };
+    delete environment.HATCH_HOME;
+    const workspace = join(temporary, 'student work');
+    await mkdir(workspace);
+    for (const args of [['setup'], [workspace]]) {
+      const result = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: environment });
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const calls = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+    for (const args of calls) {
+      assert.equal(args[args.indexOf('--user-data-dir') + 1], join(temporary, '.hatch', 'vscode', 'user-data'));
+      assert.equal(args[args.indexOf('--extensions-dir') + 1], join(temporary, '.hatch', 'vscode', 'extensions'));
+    }
+    assert.ok(calls.at(-1).includes(workspace));
+    await stat(join(temporary, '.hatch', 'vscode', 'user-data', 'User', 'settings.json'));
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -229,7 +296,7 @@ test('builds a branded release with a renamed command, packaged icon, and instal
 test('creates a macOS app without a custom icon and migrates only its own command shortcut', async t => {
   const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
   if (spawnSync(bash, ['--version']).status !== 0) return t.skip('Bash unavailable');
-  const temporary = await mkdtemp(join(tmpdir(), 'hatch-macos-app-'));
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch macos home '));
   try {
     const source = await readFile(join(repositoryRoot, 'scripts/bootstrap.sh'), 'utf8');
     const functionBody = source.slice(source.indexOf('create_desktop_shortcut() {'), source.indexOf('\nensure_curl()')).replace(/\r\n/g, '\n');
@@ -264,12 +331,24 @@ test "$(env PATH=/usr/bin:/bin HATCH_CODE_BIN="$HOME/editor location/override" "
 printf 'user file' > "$HOME/Desktop/$product_name.command"
 create_desktop_shortcut
 test "$(cat "$HOME/Desktop/$product_name.command")" = 'user file'
+# Exercise the Linux shortcut and shared command wrapper in the same spaced home.
+uname() { printf Linux; }
+xdg-user-dir() { printf '%s/Desktop' "$HOME"; }
+create_desktop_shortcut
+test "$(env -u HATCH_CODE_BIN PATH=/usr/bin:/bin "$hatch_home/bin/$command_name" 'folder with spaces')" = 'folder with spaces'
 `);
     const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/'), dirname(process.execPath).replace(/\\/g, '/')], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     const plist = await readFile(join(temporary, 'Desktop', 'BHCC & Code.app', 'Contents', 'Info.plist'), 'utf8');
     assert.match(plist, /<key>CFBundleDisplayName<\/key><string>BHCC &amp; Code<\/string>/);
     assert.match(plist, /<key>LSUIElement<\/key><true\/>/);
+    const desktop = await readFile(join(temporary, 'Desktop', 'BHCC & Code.desktop'), 'utf8');
+    const exec = desktop.match(/^Exec=(.*)$/m)[1];
+    assert.ok(exec.startsWith('"') && exec.endsWith('"'), exec);
+    const executable = exec.slice(1, -1).replace(/\\\\/g, '\\').replace(/\\(["`$\\])/g, '$1').replace(/%%/g, '%');
+    const launch = spawnSync(bash, [executable, 'folder with spaces'], { encoding: 'utf8' });
+    assert.equal(launch.status, 0, launch.stderr);
+    assert.equal(launch.stdout, 'folder with spaces');
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -281,7 +360,7 @@ test('macOS bootstrap reuses an existing app without requiring code on PATH or H
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-existing-editor-'));
   try {
     const source = (await readFile(join(repositoryRoot, 'scripts/bootstrap.sh'), 'utf8')).replace(/\r\n/g, '\n');
-    const body = source.slice(source.indexOf('install_macos() {'), source.indexOf('\ninstall_debian()'));
+    const body = source.slice(source.indexOf('activate_macos_homebrew() {'), source.indexOf('\ninstall_debian()'));
     const harness = join(temporary, 'test.sh');
     await writeFile(harness, `set -euo pipefail
 HOME="$(cd "$1" && pwd)"
@@ -301,6 +380,47 @@ git_exists() { return 1; }
 command_exists() { test "$1" = brew; }
 brew() { test "$*" = 'install git'; }
 install_macos
+`);
+    const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/')], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('macOS Homebrew bootstrap resumes after installation and stops on failures', async t => {
+  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+  if (spawnSync(bash, ['--version']).status !== 0) return t.skip('Bash unavailable');
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-homebrew-'));
+  try {
+    const source = (await readFile(join(repositoryRoot, 'scripts/bootstrap.sh'), 'utf8')).replace(/\r\n/g, '\n');
+    const body = source.slice(source.indexOf('activate_macos_homebrew() {'), source.indexOf('\ninstall_debian()'));
+    const harness = join(temporary, 'test.sh');
+    await writeFile(harness, `set -euo pipefail
+export HOME="$(cd "$1" && pwd)"
+${body}
+# Stub every external operation; never install real software.
+activate_macos_homebrew() { test -f "$HOME/brew-ready"; }
+curl() { printf 'touch "$HOME/brew-ready"'; }
+git_exists() { return 1; }
+command_exists() { return 1; }
+export HATCH_CODE_BIN="$HOME/existing-code"
+brew() { test "$*" = 'install git'; touch "$HOME/git-installed"; }
+install_macos
+test -f "$HOME/git-installed"
+# Repeat setup must reuse Homebrew without downloading again.
+curl() { return 99; }
+ensure_macos_homebrew
+rm "$HOME/brew-ready" "$HOME/git-installed"
+if install_macos; then exit 10; fi
+test ! -f "$HOME/git-installed"
+curl() { printf 'exit 42'; }
+if install_macos; then exit 11; fi
+test ! -f "$HOME/git-installed"
+# Successful installer exit without a usable brew must still stop setup.
+curl() { printf 'exit 0'; }
+if install_macos; then exit 12; fi
+test ! -f "$HOME/git-installed"
 `);
     const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/')], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);

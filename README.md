@@ -54,10 +54,18 @@ shell entry. Other shells require adding this directory to PATH manually.
 
 On macOS, setup reuses VS Code from `/Applications` or `~/Applications` even
 when `code` is not on PATH. Homebrew is required only when Git or VS Code
-needs installation.
+needs installation. If Homebrew is missing, setup runs its official installer
+and then continues automatically. Homebrew may prompt for confirmation and an
+administrator password. Existing Homebrew installations in the standard Apple
+Silicon or Intel location are reused even when absent from PATH. Uninstalling
+Hatch leaves Homebrew installed.
 
 Setup installs Marketplace extensions without forcing updates to existing
-installations. If installation reports a locked extension folder, close all
+installations. Extension installation or removal failures are displayed as
+warnings; setup attempts the remaining extensions and finishes installing Hatch,
+including its desktop shortcut. Some language features may be unavailable until
+the failed extensions are installed. Run `hatch-code setup` to retry.
+If installation reports a locked extension folder, close all
 Hatch Code windows and debug sessions and retry the installer. If the lock
 persists on Windows, restart Windows and retry before opening the editor.
 
@@ -216,6 +224,9 @@ passed the packaged matrix on 2026-08-18; macOS and Linux validation remains to
 be recorded.
 
 ## Isolation model
+
+Home folders and `HATCH_HOME` paths may contain spaces. Hatch preserves these
+paths when launching VS Code and generating desktop shortcuts.
 
 Hatch launches the installed VS Code executable with private locations:
 

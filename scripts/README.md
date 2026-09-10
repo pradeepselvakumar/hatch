@@ -29,6 +29,6 @@ All platforms install a private Node.js runtime, Hatch CLI, desktop launcher, VS
 
 Language catalogs can define checksum-pinned runtime archives. When a compatible system runtime is absent, Hatch installs the configured artifact under `~/.hatch/toolchains` without administrator access.
 
-Windows installs Git and VS Code per-user with winget. macOS uses Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman; installing Git or VS Code may require administrator permission.
+Windows installs Git and VS Code per-user with winget. macOS uses Homebrew for missing Git and the VS Code cask, installing Homebrew through its official installer if necessary. Its normal confirmation and administrator-password prompts remain enabled. Setup reuses Homebrew at standard locations even outside PATH; Hatch uninstall preserves it. Linux supports apt, dnf, and pacman; installing Git or VS Code may require administrator permission.
 
 `hatch-code uninstall` removes Hatch-owned files and its desktop shortcut, then removes the installer-added private runtime PATH entry on Windows. It leaves Git, VS Code, user workspaces, and system-installed language runtimes in place. The `--uninstall` alias remains available.

@@ -150,6 +150,16 @@ configured display name.
 
 ## Bootstrap, release, and uninstall
 
+2026-09-10 macOS Homebrew bootstrap: when Git or VS Code is missing, reuse
+Homebrew from PATH or its standard Apple Silicon/Intel prefix, otherwise run
+the official Homebrew installer with its normal interactive prompts. Activate
+its environment for the current setup process and stop on download, installer,
+or post-install discovery failure. Hatch uninstall preserves Homebrew.
+All 31 tests pass, including isolated success/reuse/failure checks; the macOS
+ZIP rebuild and git diff --check pass. A separate Bash syntax invocation was
+blocked by a Windows process-launch error; the Bash test harnesses passed.
+Real macOS installation remains pending (see the validation matrix).
+
 2026-09-08 macOS prerequisite fix: inspect standard system/user VS Code app
 bundles before attempting a Homebrew install and export the bundled CLI as
 HATCH_CODE_BIN for setup and the saved launcher. Skip Homebrew entirely when
@@ -218,6 +228,28 @@ uses deferred cleanup for in-use files. Git, VS Code, workspaces, and system
 language runtimes are explicitly preserved.
 
 ## Validation status
+
+2026-09-10 spaced-home audit: fixed Windows VS Code batch invocation, where
+Node's shell argument joining split private profile/workspace paths at spaces.
+A native Windows argument-recorder test now verifies complete arguments with
+USERPROFILE pointing to a disposable spaced home and no HATCH_HOME override.
+Fixed Linux installed and packaged installer Desktop Entry quoting to follow
+the specification rather than shell-style escaping. The Bash shortcut harness
+now uses a spaced home and executes both Mac and Linux generated launchers,
+including the shared terminal wrapper. Native Mac/Linux desktop validation
+remains pending; these Bash checks run on Windows. All 33 tests pass, all three
+release ZIPs rebuild, and git diff --check passes.
+
+2026-09-10 extension failure handling: setup catches individual Marketplace,
+remote VSIX download/install, and configured extension removal errors, prints
+the error and retry guidance, and continues. Language reconfiguration also
+continues after deselected-extension removal errors so platform bootstraps can
+finish creating shortcuts. Settings/catalog/toolchain failures remain fatal;
+explicit install-extension commands still report failure through their exit code.
+Regression coverage uses failing VS Code commands and unreachable local VSIX
+URLs to verify remaining attempts, saved settings, and successful setup and
+configure-languages completion. All 32 tests and git diff --check pass; all
+three release ZIPs rebuild successfully. Native installer validation remains pending.
 
 2026-09-08 Node separation: installer reuse now accepts stable Node 18+ with
 working npm. The JavaScript/TypeScript pack independently requires Node 24+

@@ -71,6 +71,38 @@ install_user_node() {
   rm -rf "$temporary"
 }
 
+activate_macos_homebrew() {
+  local candidate
+  if command_exists brew; then return 0; fi
+  for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    if [ -x "$candidate" ]; then
+      local environment
+      environment="$("$candidate" shellenv bash)" || return 1
+      eval "$environment"
+      command_exists brew && return 0
+    fi
+  done
+  return 1
+}
+
+ensure_macos_homebrew() {
+  if activate_macos_homebrew; then return; fi
+  echo 'Installing Homebrew to install missing Git or VS Code. Homebrew may ask for confirmation and your administrator password.'
+  local installer
+  if ! installer="$(curl --fail --silent --show-error --location 'https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh')"; then
+    echo 'Could not download the Homebrew installer. Check your connection and rerun setup.' >&2
+    return 1
+  fi
+  if ! /bin/bash -c "$installer"; then
+    echo 'Homebrew installation failed. Resolve the error above and rerun setup.' >&2
+    return 1
+  fi
+  if ! activate_macos_homebrew; then
+    echo 'Homebrew was not found after installation. Follow the instructions at https://brew.sh and rerun setup.' >&2
+    return 1
+  fi
+}
+
 install_macos() {
   local candidate
   if [ -z "${HATCH_CODE_BIN:-}" ]; then
@@ -84,10 +116,7 @@ install_macos() {
   if git_exists && { [ -n "${HATCH_CODE_BIN:-}" ] || command_exists code; }; then
     return
   fi
-  if ! command_exists brew; then
-    echo 'Homebrew is required to install Git and VS Code. Install it from https://brew.sh, then rerun this script.' >&2
-    exit 1
-  fi
+  ensure_macos_homebrew || return 1
   git_exists || brew install git
   if [ -z "${HATCH_CODE_BIN:-}" ] && ! command_exists code; then
     brew install --cask visual-studio-code
@@ -139,7 +168,7 @@ install_hatch_application() {
 }
 
 create_desktop_shortcut() {
-  local desktop shortcut launcher custom_icon app executable display_name icon_entry code_bin
+  local desktop shortcut launcher custom_icon app executable display_name icon_entry code_bin desktop_exec
   launcher="$hatch_home/launch-hatch-code.sh"
   mkdir -p "$hatch_home"
   code_bin="${HATCH_CODE_BIN:-$(type -P code || true)}"
@@ -204,8 +233,10 @@ EOF
     desktop="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s/Desktop' "$HOME")"
     shortcut="$desktop/$product_name.desktop"
     mkdir -p "$desktop"
+    # Desktop Entry escaping is distinct from shell escaping.
+    desktop_exec="$("$node_bin/node" -e 'const q = String.fromCharCode(34); process.stdout.write(q + process.argv[1].replace(/[\\"`$]/g, c => "\\" + c).replace(/\\/g, "\\\\").replace(/%/g, "%%") + q)' "$launcher")"
     {
-      printf '[Desktop Entry]\nType=Application\nVersion=1.0\nName=%s\nComment=Open the isolated %s development environment\nExec=%s\n' "$product_name" "$product_name" "${launcher// /\\ }"
+      printf '[Desktop Entry]\nType=Application\nVersion=1.0\nName=%s\nComment=Open the isolated %s development environment\nExec=%s\n' "$product_name" "$product_name" "$desktop_exec"
       if [ -n "$icon_relative_path" ]; then printf 'Icon=%s\n' "$app_home/cli/$icon_relative_path"; fi
       printf 'Terminal=false\nCategories=Development;Education;\n'
     } > "$shortcut"
