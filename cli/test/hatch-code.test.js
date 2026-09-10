@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { LanguageManager, prependPath } from '../lib/language-manager.js';
+import { MacosCpp } from '../lib/macos-cpp.js';
 import { configureShellPath } from '../lib/shell-path.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
@@ -16,6 +17,48 @@ import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWind
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = resolve(here, '../bin/hatch-code.js');
 const repositoryRoot = resolve(here, '../..');
+
+test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and reports failures', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-cpp home-'));
+  try {
+    const calls = [];
+    let installed = false;
+    let ready = false;
+    const compiler = join(temporary, "brew's prefix", 'bin', 'g++-15');
+    const cpp = new MacosCpp(temporary, {
+      exists: () => false,
+      run(command, args) {
+        calls.push([command, ...args]);
+        if (command === 'brew' && args[0] === '--version') return { status: 0, stdout: 'Homebrew' };
+        if (command === 'brew' && args[0] === 'install') { installed = true; return { status: 0 }; }
+        if (command === 'brew' && args[0] === '--prefix') return { status: 0, stdout: join(temporary, "brew's prefix") };
+        if ((command === compiler && installed) || (command === join(cpp.bin, 'g++') && ready)) return { status: 0, stdout: '15.3.0\n' };
+        return { status: 1, stdout: '' };
+      },
+    });
+    await cpp.install();
+    assert.ok(calls.some(call => JSON.stringify(call) === JSON.stringify(['brew', 'install', 'gcc@15'])));
+    const wrapper = await readFile(join(cpp.bin, 'g++'), 'utf8');
+    assert.ok(wrapper.includes("'\\''"));
+    assert.ok(wrapper.endsWith(' "$@"\n'));
+    ready = true;
+    cpp.exists = file => file === join(cpp.bin, 'g++');
+    calls.length = 0;
+    await cpp.install();
+    assert.equal(calls.some(call => call.includes('install')), false);
+    const manager = new LanguageManager({ hatchHome: temporary, localCatalogPath: '' });
+    manager.macosCpp = cpp;
+    const catalog = { packs: { cpp: { runtimeCommands: [['g++']], runCommands: [], debugCommands: [] } } };
+    assert.ok((await manager.environmentFor(['cpp'], catalog))[Object.keys(process.env).find(key => key.toLowerCase() === 'path')].startsWith(cpp.bin));
+    assert.deepEqual(await manager.environmentFor([], catalog), { ...process.env });
+    const failing = new MacosCpp(temporary, { exists: () => false, run: (command, args) => ({ status: command === 'brew' && args[0] === '--version' ? 0 : 1, stdout: '' }) });
+    await assert.rejects(failing.install(), /Could not install gcc@15/);
+    const noBrew = new MacosCpp(temporary, { exists: () => false, run: () => ({ status: 1, stdout: '' }) });
+    await assert.rejects(noBrew.install(), /Could not download the Homebrew installer/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
 
 async function fakeCode(directory) {
   const windows = process.platform === 'win32';

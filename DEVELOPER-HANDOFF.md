@@ -78,6 +78,18 @@ VS Code executable; it does not ship a private editor binary.
 
 ## Languages and readiness
 
+2026-09-10 macOS C++: language selection and `add-lang cpp` reuse GNU
+`g++-15` or install Homebrew `gcc@15`, bootstrapping Homebrew if absent.
+Fixed application code in `cli/lib/macos-cpp.js` owns this policy, never
+catalog commands. Homebrew manages package verification and its installation.
+Quoted launchers under `HATCH_HOME/toolchains/cpp/macos-gcc15/bin` are exposed
+only for enabled C++, and the private editor compilerPath selects that compiler.
+Readiness requires GCC 15, not Apple's g++ alias. LLDB remains a prerequisite.
+Removal preserves Homebrew GCC; uninstall removes the private launchers.
+Native macOS installation and Run/F5 remain pending on this Windows host.
+All 34 automated tests pass, all three release ZIPs rebuild, and
+`git diff --check` passes.
+
 JavaScript/TypeScript is enabled by default. Its Node requirement is checked
 independently when selected; Hatch itself needs only Node 18+.
 The current managed-toolchain coverage is:
@@ -86,7 +98,7 @@ The current managed-toolchain coverage is:
 | --- | --- | --- |
 | JavaScript / TypeScript | Existing Node 24+ or managed Node 24.20.0 on all six primary OS/architecture pairs | Built-in JavaScript debugger; single-file TypeScript must be directly executable by Node. |
 | Python | CPython 3.14.6+20260728 on all six primary OS/architecture pairs | `ms-python.python` and `ms-python.debugpy`. |
-| C / C++ | GCC 16.1 / WinLibs r3 with GDB on Windows x64 only | `g++`, GDB or LLDB, and `ms-vscode.cpptools`; other platforms use existing tools. |
+| C / C++ | GCC 16.1 / WinLibs r3 with GDB on Windows x64; Homebrew GCC 15 on macOS | `g++`, GDB or LLDB, and `ms-vscode.cpptools`; Linux/Windows ARM64 use existing tools. |
 | Java | Temurin 26.0.2+10 on Windows x64, macOS x64/ARM64, and Linux x64/ARM64 | `java`, `javac`, `redhat.java`, and `vscjava.vscode-java-debug`; Windows ARM64 uses an existing JDK. |
 
 Catalog artifacts are immutable HTTPS or test-only `file:` archives with pinned

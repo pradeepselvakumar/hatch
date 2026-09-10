@@ -53,8 +53,8 @@ is added only inside Hatch's launcher. Uninstall removes the installer-added
 shell entry. Other shells require adding this directory to PATH manually.
 
 On macOS, setup reuses VS Code from `/Applications` or `~/Applications` even
-when `code` is not on PATH. Homebrew is required only when Git or VS Code
-needs installation. If Homebrew is missing, setup runs its official installer
+when `code` is not on PATH. Homebrew is required when Git, VS Code, or the
+selected C++ pack's GCC 15 needs installation. If Homebrew is missing, setup runs its official installer
 and then continues automatically. Homebrew may prompt for confirmation and an
 administrator password. Existing Homebrew installations in the standard Apple
 Silicon or Intel location are reused even when absent from PATH. Uninstalling
@@ -180,7 +180,10 @@ The bundled packs currently provide:
 - Python: CPython 3.14.6 standalone artifacts on Windows x64/ARM64, macOS
   Intel/Apple Silicon, and Linux x64/ARM64.
 - C/C++: `g++` plus GDB or LLDB. Windows x64 can use managed GCC 16.1 and GDB
-  from WinLibs; macOS, Linux, and Windows ARM64 require existing tools. Use
+  from WinLibs. macOS reuses `g++-15` or installs Homebrew's `gcc@15` formula
+  when C++ is selected. Private compiler launchers and the editor compiler
+  setting select GCC 15. LLDB is required for debugging; install Apple's
+  Command Line Tools if needed. Linux and Windows ARM64 require existing tools. Use
   `-std=c++23` for C++23 or `-std=c++26` for GCC's experimental C++26 mode.
 - Java: Red Hat Java language support, the VS Code Java debugger, and managed
   Temurin JDK 26.0.2 on Windows x64, macOS Intel/Apple Silicon, and Linux
@@ -217,6 +220,10 @@ and [JSON Schema](vscode-profile/language-catalog.schema.json).
 Enabled languages are stored at `~/.hatch/config/languages.json`, catalog
 selection at `~/.hatch/config/catalog.json`, and managed runtimes at
 `~/.hatch/toolchains`.
+
+On macOS, removing C++ or uninstalling Hatch preserves Homebrew GCC. Update
+an existing installation with the new release and select C++, or run
+`hatch-code add-lang cpp` after updating the application files.
 
 See the [run and debug validation matrix](docs/language-run-debug-validation.md)
 for release checks covering the editor Run action, Ctrl+F5, and F5. Windows x64

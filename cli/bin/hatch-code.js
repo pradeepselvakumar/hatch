@@ -103,6 +103,14 @@ function runHatchCode(args, environment = process.env) {
 async function syncProfileSettings() {
   await mkdir(dirname(settingsTarget), { recursive: true });
   await copyFile(join(profile, 'settings.json'), settingsTarget);
+  if (process.platform === 'darwin') {
+    const catalog = await readLanguageCatalog();
+    if ((await readEnabledLanguages(catalog)).includes('cpp') && languageManager.macosCpp.ready()) {
+      const settings = JSON.parse(await readFile(settingsTarget, 'utf8'));
+      settings['C_Cpp.default.compilerPath'] = join(languageManager.macosCpp.bin, 'g++');
+      await writeFile(settingsTarget, `${JSON.stringify(settings, null, 2)}\n`);
+    }
+  }
 }
 
 async function readLanguageCatalog() {

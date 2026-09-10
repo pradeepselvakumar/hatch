@@ -1,5 +1,15 @@
 # Language run and debug validation
 
+2026-09-10 macOS GCC 15: isolated tests cover the fixed `brew install gcc@15`
+command, prefix discovery, quoted compiler launchers, reuse, enabled-only PATH,
+and installation failure handling. Native macOS checks remain PENDING on this
+Windows host: on Intel and Apple Silicon, select C++ with and without Homebrew
+and GCC 15 already installed; confirm Hatch's g++ reports 15.x, compile/run a
+C++23 program, and use LLDB F5 to stop at a breakpoint. Repeat add, remove/re-add,
+launch from Finder, and uninstall; verify Homebrew GCC and workspaces survive.
+Automated result: all 34 tests pass, all three release ZIPs rebuild, and
+`git diff --check` passes. No native macOS result is claimed.
+
 2026-09-10 spaced homes: native Windows CLI tests use a disposable spaced
 USERPROFILE and record exact editor arguments for setup and folder launch.
 Mac app and Linux shortcut/terminal launchers execute in an isolated Bash

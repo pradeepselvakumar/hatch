@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { MacosCpp } from './macos-cpp.js';
 
 function safeRelativePath(value) {
   if (typeof value !== 'string' || !value || isAbsolute(value)) return false;
@@ -118,6 +119,7 @@ export class LanguageManager {
     this.sourceFile = join(hatchHome, 'config', 'catalog.json');
     this.cacheFile = join(hatchHome, 'cache', 'languages.json');
     this.toolchainRoot = join(hatchHome, 'toolchains');
+    this.macosCpp = process.platform === 'darwin' ? new MacosCpp(hatchHome) : null;
   }
 
   async configuredUrl() {
@@ -173,6 +175,9 @@ export class LanguageManager {
   }
 
   managedEnvironment(id, pack) {
+    if (id === 'cpp' && this.macosCpp) {
+      return this.macosCpp.ready() ? prependPath({ ...process.env }, [this.macosCpp.bin]) : null;
+    }
     const artifact = this.platformArtifact(pack);
     if (!artifact) return null;
     const root = this.installDirectory(id, pack);
@@ -188,6 +193,7 @@ export class LanguageManager {
     const managedEnvironment = this.managedEnvironment(id, pack);
     const environment = managedEnvironment || process.env;
     const runtimeMissing = missingCommands(pack.runtimeCommands, environment, pack.minimumCommandVersions);
+    if (id === 'cpp' && this.macosCpp && !managedEnvironment) runtimeMissing.push(['g++-15']);
     const runMissing = missingCommands(pack.runCommands, environment, pack.minimumCommandVersions);
     const debugMissing = missingCommands(pack.debugCommands, environment, pack.minimumCommandVersions);
     const runtimeReady = runtimeMissing.length === 0;
@@ -212,6 +218,7 @@ export class LanguageManager {
   }
 
   async installIfAvailable(id, pack) {
+    if (id === 'cpp' && this.macosCpp) return this.macosCpp.install();
     const artifact = this.platformArtifact(pack);
     if (!artifact) return false;
     const destination = this.installDirectory(id, pack);
@@ -255,6 +262,10 @@ export class LanguageManager {
       const pack = catalog.packs[id];
       const managed = pack && this.managedEnvironment(id, pack);
       if (!managed) continue;
+      if (id === 'cpp' && this.macosCpp) {
+        pathEntries.push(this.macosCpp.bin);
+        continue;
+      }
       const artifact = this.platformArtifact(pack);
       const root = this.installDirectory(id, pack);
       pathEntries.push(...artifact.binDirectories.map(item => join(root, item)));
