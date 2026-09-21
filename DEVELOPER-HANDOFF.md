@@ -1,5 +1,52 @@
 # Developer Handoff: Hatch Code
 
+2026-09-21 settings persistence: profile synchronization now merges bundled
+defaults with existing user settings instead of copying over the entire file.
+Theme, font, formatting, language-specific, and extension preferences survive
+launch, setup, extension operations, and language configuration. Explicit
+managed policy keys are reapplied; macOS's managed compiler path is still
+selected for enabled C++ and removed when disabled only if it matches Hatch's
+path. The dependency-free profile-settings helper accepts JSONC; invalid files
+are preserved with an actionable error. Unchanged settings are not rewritten;
+updates serialize as formatted JSON (comments are not retained on rewrite).
+The release file list includes the new helper. Automated CLI regression checks
+use disposable homes and a stub editor; real-editor theme restart validation
+remains pending. No installed user profile was modified.
+Validation: all 37 CLI tests pass, all three target release archives rebuild,
+and `git diff --check` passes.
+
+2026-09-21 remote extension flags: `--install-extension` now also accepts direct
+HTTPS VSIX URLs, including equals syntax, repeated mixed-source flags, and flags
+after `--`. `withDownloadedExtensions` in the extension installer resolves URL
+operands before invoking VS Code and cleans every completed download in a
+`finally` block, including after a later download or editor command fails.
+Marketplace IDs and local paths (including Windows drive-letter paths) pass
+through unchanged. No automatic `--force` is added. Existing HTTPS and HTML
+response validation is reused. CLI tests use mocked fetch responses and a
+native argument recorder, without installing extensions in a real user profile.
+Validation: all 36 CLI tests and `git diff --check` pass. Native remote-install
+editor smoke checks remain pending; no release was published.
+
+2026-09-20 CLI argument support: `--reuse-window` (alias `-r`)
+works before or after a positional folder. Native
+`--install-extension` and `--uninstall-extension` flags accept VS Code operands
+and repeated operations. The old `install-extension` command now reports
+migration guidance; installs do not force updates. HTTPS URL support was added
+on 2026-09-21 as described above.
+Release-manifest URL downloads remain supported. `--` forwards remaining editor
+arguments, including `--force`, `--wait`, `--goto`, and extension queries.
+Extension operations synchronize settings without running setup, avoiding
+unrelated extension installations. Positional folders retain validation and
+default new-window behavior unless a window flag is provided. Private directory,
+profile, and extension-enablement overrides, chat/agent/server subcommands, and
+nested separators are rejected. Managed toolchain environment and Copilot
+disable flags remain in every forwarded invocation.
+Native Windows argument-recorder tests cover forwarding, spaced paths, window
+selection, extension operations, failures, and rejected overrides. Real-editor
+window and extension smoke checks remain pending; see the validation matrix.
+Validation: `npm test` passes all 35 CLI tests (including release archive
+coverage); `git diff --check` passes. No new release artifacts were published.
+
 This is the resume point for Hatch Code version **0.5.0**, current as of
 2026-08-18. At the start of this documentation refresh, `main` was clean at
 `b05bee1` (`Record Windows language validation results`). There is no known
@@ -122,10 +169,10 @@ numbers, `all`, or `none`. Without a TTY it uses defaults unless
 `HATCH_LANGUAGES` is set. It performs one profile synchronization after
 installing any selected managed toolchains.
 
-`hatch-code install-extension <source>` accepts a local VSIX or HTTPS URL and
-installs it into Hatch's private extension directory. Remote content is rejected
-when it looks like an HTML download page, and its temporary directory is removed
-after success or failure.
+`hatch-code --install-extension <id|path|https-url>` and
+`--uninstall-extension <id>` use VS Code's extension handling in Hatch's private
+directory. HTTPS operands are downloaded first. CLI and manifest URL downloads
+reject HTML pages and remove temporary files after success or failure.
 
 The base `vscode-profile/extensions.json` manifest accepts Marketplace IDs and
 direct HTTPS VSIX URLs in `enabled`; URL entries are downloaded and installed
@@ -138,10 +185,12 @@ the repository copy.
 
 ```text
 hatch-code
-hatch-code <folder>
+hatch-code <folder> [--reuse-window]
+hatch-code [folder] -- <VS Code arguments>
 hatch-code setup
 hatch-code configure-languages [comma-separated-selection]
-hatch-code install-extension <local-path-or-https-url>
+hatch-code --install-extension <extension-id-or-local-vsix-path-or-https-url>
+hatch-code --uninstall-extension <extension-id>
 hatch-code add-lang <language>
 hatch-code remove-lang <language>
 hatch-code list-langs
@@ -152,9 +201,8 @@ hatch-code uninstall
 hatch-code --uninstall
 ```
 
-Legacy flag aliases for extension installation, language add/remove/list, and
-catalog selection remain accepted by the dispatcher even though help favors
-the command forms.
+Legacy flag aliases for language add/remove/list and catalog selection remain
+accepted by the dispatcher even though help favors the command forms.
 
 In branded releases, every `hatch-code` spelling in the command surface is
 replaced by the generated command name and CLI product messages use the

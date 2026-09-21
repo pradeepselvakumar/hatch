@@ -128,19 +128,50 @@ Open any existing folder without changing its contents:
 hatch-code path/to/my-work
 ```
 
-Opening a folder from the CLI creates a new Hatch Code window. Within the
-editor, **File > Open Folder** reuses the current window by default.
+Opening a folder from the CLI creates a new Hatch Code window. Use
+`hatch-code --reuse-window path/to/my-work` to reuse the last active Hatch
+window instead. The flag also works after the folder; `-r` is an accepted
+alias. Within the editor, **File > Open Folder**
+reuses the current window by default.
 
-Install a VSIX into Hatch Code's private extension directory from a local file
-or HTTPS URL:
+Install or uninstall extensions in Hatch Code's private extension directory
+using extension flags that accept Marketplace IDs, local VSIX files, and direct
+HTTPS VSIX URLs:
 
 ```bash
-hatch-code install-extension ./extension.vsix
-hatch-code install-extension https://github.com/owner/repository/releases/download/v1.0.0/extension.vsix
+hatch-code --install-extension publisher.extension
+hatch-code --install-extension ./extension.vsix
+hatch-code --install-extension "https://example.edu/extension.vsix"
+hatch-code --uninstall-extension publisher.extension
 ```
 
-For files stored in GitHub, use the raw file URL rather than a repository
-`blob` page. Temporary remote downloads are removed after installation.
+These replace the old `install-extension` command. Hatch downloads HTTPS VSIX
+URLs, installs the temporary files into its private extension directory, and
+cleans them up after success or failure. Use direct raw-file or release-asset
+URLs; HTML download pages and non-HTTPS URLs are rejected.
+Installation does not add `--force` automatically.
+Extension flags may be repeated. Setup can reinstall extensions required by
+the configured base extensions or enabled language packs.
+
+Pass additional VS Code arguments after `--`:
+
+```bash
+hatch-code path/to/my-work -- --reuse-window --wait
+hatch-code -- --goto "src/main.js:12:3"
+hatch-code -- --list-extensions --show-versions
+hatch-code --install-extension publisher.extension -- --force
+```
+
+Arguments after `--` go to VS Code, including file paths and extension flags;
+HTTPS `--install-extension` operands are downloaded first. Both
+`--install-extension URL` and `--install-extension=URL` are supported.
+The separator is for editor launches and extension operations, not Hatch
+management commands such as `setup`. Hatch retains its private directories,
+managed settings, language environment, and disabled Copilot extensions.
+Overrides for user data, extensions, profiles, and extension enablement,
+chat/agent/server subcommands, and a second `--` separator are rejected.
+Other VS Code flags must follow the separator; unsupported flags before it
+produce an error instead of being silently ignored.
 
 ## Language support
 
@@ -243,6 +274,13 @@ Hatch launches the installed VS Code executable with private locations:
 
 The managed profile silences extension recommendation notifications; enable
 language support through Hatch's language commands instead.
+User preferences, including the selected color theme, font size, formatting,
+and extension settings, persist across launches and setup. Bundled preferences
+provide defaults for missing settings. Hatch still enforces telemetry/update
+policy, Copilot/chat restrictions, recommendation suppression, and Open Folder
+window behavior. Settings accept comments and trailing commas; when a managed
+setting needs updating, Hatch rewrites the file as formatted JSON. Invalid
+settings stop synchronization with an error and are left untouched.
 The managed profile disables telemetry, automatic VS Code updates, Copilot,
 and agent/chat features. Hatch does not bundle a separate editor binary. On
 Windows, launching while the per-user VS Code installation is updating reports

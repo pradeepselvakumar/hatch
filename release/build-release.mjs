@@ -286,7 +286,8 @@ const legacyReadmePath = join(distRoot, `${productFileName}-README.txt`);
 const commonReleaseFiles = [
   'cli/bin/hatch-code.js',
   'cli/branding.json',
-  'cli/lib/extension-installer.js',
+    'cli/lib/extension-installer.js',
+    'cli/lib/profile-settings.js',
   'cli/lib/language-manager.js',
   'cli/lib/macos-cpp.js',
   'cli/lib/language-selection.js',

@@ -1,5 +1,36 @@
 # Language run and debug validation
 
+2026-09-21 settings persistence: isolated CLI regression coverage verifies
+GitHub Dark selection, font and formatting preferences, extension settings,
+JSONC input, and managed restrictions across repeated launches, setup,
+extension installation, and language configuration. Invalid files remain
+unchanged. Real-editor theme smoke check remains PENDING: in a disposable
+HATCH_HOME install GitHub Theme, select a theme, close all Hatch windows,
+relaunch, and confirm the selection survives. No language/runtime/extension
+versions changed; no new Run/F5 result is claimed.
+Automated result: all 37 CLI tests pass, all three release archives rebuild,
+and `git diff --check` passes.
+
+2026-09-21 remote CLI extension installation: isolated Windows CLI tests use
+mocked HTTPS responses and a native argument recorder to verify mixed URL,
+Marketplace, and local operands; equals syntax and passthrough; private
+extension paths; explicit force behavior; and temporary cleanup on success,
+editor failure, and subsequent download failure. HTML, HTTP, 404, and network
+failure cases are covered. Real VS Code installation from a remote URL remains
+PENDING on Windows/macOS/Linux. No language pack or runtime version changed.
+Automated result: all 36 CLI tests and `git diff --check` pass.
+
+2026-09-20 CLI argument forwarding: native Windows argument-recorder checks
+cover `--reuse-window`, its `-r` alias, native extension install/uninstall flags,
+`--` forwarding, spaced paths, unchanged workspace contents, and profile
+override rejection. Existing mocked extension failure checks verify a failing
+native install returns a nonzero status. Real VS Code smoke checks remain
+PENDING on Windows/macOS/Linux: reuse an existing Hatch window; install/list/
+uninstall a disposable extension in an isolated HATCH_HOME; verify `--goto`
+and `--wait`. No language-pack/runtime/editor-extension versions changed and
+no new real-editor Run/F5 result is claimed.
+Automated result: all 35 CLI tests and `git diff --check` pass.
+
 2026-09-10 macOS GCC 15: isolated tests cover the fixed `brew install gcc@15`
 command, prefix discovery, quoted compiler launchers, reuse, enabled-only PATH,
 and installation failure handling. Native macOS checks remain PENDING on this

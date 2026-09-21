@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -7,8 +7,9 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { LanguageManager } from '../lib/language-manager.js';
+import { mergeSettings, parseSettings } from '../lib/profile-settings.js';
 import { configureShellPath } from '../lib/shell-path.js';
-import { downloadExtension, extensionLabel, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
+import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration, withDownloadedExtensions } from '../lib/extension-installer.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
 
@@ -42,15 +43,19 @@ const windowsCodeUpdateMarker = process.platform === 'win32' && !process.env.HAT
 const disabledBuiltInExtensions = ['github.copilot', 'github.copilot-chat'];
 
 function usage() {
-  console.log(`Usage: ${commandName} [folder]
+  console.log(`Usage: ${commandName} [folder] [--reuse-window] [-- <VS Code arguments>]
 
 Commands:
   (no command)           Start the isolated ${productName} environment
   setup                  Synchronize ${productName} settings, extensions, and language packs
   configure-languages [selection]
                          Select language packs interactively or by IDs
-  install-extension <source>
-                         Install a VSIX from an HTTPS URL or local path
+  --install-extension <id|path|https-url>
+                         Install a Marketplace extension, local or remote VSIX
+  --uninstall-extension <id>
+                         Uninstall an extension from the private profile
+  --reuse-window, -r     Reuse the last active Hatch window
+  -- <arguments>         Forward arguments to VS Code (private profile enforced)
   <folder>               Open an existing folder without modifying it
   add-lang <language>    Enable a user-wide language pack
   remove-lang <language> Disable a user-wide language pack
@@ -101,15 +106,32 @@ function runHatchCode(args, environment = process.env) {
 }
 
 async function syncProfileSettings() {
+  const defaults = JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8'));
+  let source;
+  let existing = {};
+  try {
+    source = await readFile(settingsTarget, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (source !== undefined) {
+    try { existing = parseSettings(source); }
+    catch (error) {
+      throw new Error(`Cannot read settings at ${settingsTarget}: ${error.message} Fix the file and retry; your settings have been preserved.`);
+    }
+  }
+  const settings = mergeSettings(defaults, existing);
   await mkdir(dirname(settingsTarget), { recursive: true });
-  await copyFile(join(profile, 'settings.json'), settingsTarget);
   if (process.platform === 'darwin') {
     const catalog = await readLanguageCatalog();
     if ((await readEnabledLanguages(catalog)).includes('cpp') && languageManager.macosCpp.ready()) {
-      const settings = JSON.parse(await readFile(settingsTarget, 'utf8'));
       settings['C_Cpp.default.compilerPath'] = join(languageManager.macosCpp.bin, 'g++');
-      await writeFile(settingsTarget, `${JSON.stringify(settings, null, 2)}\n`);
+    } else if (settings['C_Cpp.default.compilerPath'] === join(languageManager.macosCpp.bin, 'g++')) {
+      delete settings['C_Cpp.default.compilerPath'];
     }
+  }
+  if (source === undefined || JSON.stringify(existing) !== JSON.stringify(settings)) {
+    await writeFile(settingsTarget, `${JSON.stringify(settings, null, 2)}\n`);
   }
 }
 
@@ -176,17 +198,14 @@ async function setup() {
   console.log(`Enabled languages: ${config.languages.join(', ') || 'none'}`);
 }
 
-async function openFolder(folderArgument) {
+async function openFolder(folderArgument, args = []) {
   const folder = resolve(folderArgument);
   let details;
   try { details = await stat(folder); }
   catch { throw new Error(`Folder does not exist: ${folder}`); }
   if (!details.isDirectory()) throw new Error(`Not a folder: ${folder}`);
-  if (!existsSync(settingsTarget)) await setup();
-  else await syncProfileSettings();
-  const catalog = await readLanguageCatalog();
-  const environment = await languageManager.environmentFor(await readEnabledLanguages(catalog), catalog);
-  runHatchCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--new-window', folder], environment);
+  const windowMode = args.some(value => ['--reuse-window', '-r', '--new-window', '-n'].includes(value)) ? [] : ['--new-window'];
+  await launch([...windowMode, folder, ...args]);
 }
 
 function commandWorks(command) {
@@ -363,12 +382,52 @@ async function languageStatus(arguments_) {
   }
   console.log(JSON.stringify({ schemaVersion: 1, languages }));
 }
-async function launch() {
-  if (!existsSync(settingsTarget)) await setup();
+async function launch(args = []) {
+  validateCodeArguments(args);
+  const extensionOperation = args.some(value => /^--(?:install|uninstall)-extension(?:=|$)/.test(value));
+  if (extensionOperation) {
+    await syncProfileSettings();
+    await mkdir(extensionDir, { recursive: true });
+  } else if (!existsSync(settingsTarget)) await setup();
   else await syncProfileSettings();
   const catalog = await readLanguageCatalog();
   const environment = await languageManager.environmentFor(await readEnabledLanguages(catalog), catalog);
-  runHatchCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir], environment);
+  await withDownloadedExtensions(args, forwarded =>
+    runHatchCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, ...forwarded], environment));
+}
+
+function validateCodeArguments(args) {
+  // Alternate profiles or extension enablement can bypass managed settings.
+  const reserved = new Set(['--', '--user-data-dir', '--extensions-dir', '--profile', '--profile-temp', '--enable-extension', '--enable-proposed-api']);
+  for (const value of args) {
+    if (reserved.has(value.split('=')[0]) || ['chat', 'agent', 'tunnel', 'serve-web'].includes(value)) {
+      throw new Error(`VS Code argument '${value}' is unavailable in the managed ${productName} environment.`);
+    }
+  }
+}
+
+async function launchArguments(values) {
+  const separator = values.indexOf('--');
+  const own = separator < 0 ? values : values.slice(0, separator);
+  const forwarded = separator < 0 ? [] : values.slice(separator + 1);
+  const args = [];
+  let folder;
+  for (let index = 0; index < own.length; index++) {
+    const value = own[index];
+    if (['--reuse-window', '-r'].includes(value)) args.push('--reuse-window');
+    else if (['--install-extension', '--uninstall-extension'].includes(value)) {
+      const source = own[++index];
+      if (!source || source.startsWith('-')) throw new Error(`Specify an extension for ${value}.`);
+      args.push(value, source);
+    } else if (/^--(?:install|uninstall)-extension=.+/.test(value)) args.push(value);
+    else if (value.startsWith('-')) throw new Error(`Unknown option '${value}'. Use -- to pass VS Code options.`);
+    else if (folder) throw new Error('Specify one folder, or use -- to pass multiple paths to VS Code.');
+    else folder = value;
+  }
+  args.push(...forwarded);
+  validateCodeArguments(args);
+  if (folder) await openFolder(folder, args);
+  else await launch(args);
 }
 
 async function configureCatalog(value) {
@@ -398,29 +457,6 @@ async function uninstall() {
     await removeHatchFiles(hatchHome);
   }
   console.log(`${productName} has been removed. Cleanup of files still in use may finish momentarily. VS Code, Git, user workspaces, and system-installed language runtimes were left unchanged.`);
-}
-
-async function installExtension(source) {
-  if (!source) throw new Error(`Specify a VSIX URL or local path: ${commandName} install-extension <source>`);
-  await mkdir(extensionDir, { recursive: true });
-  await mkdir(userDataDir, { recursive: true });
-
-  const remote = /^https?:\/\//i.test(source);
-  const downloaded = remote ? await downloadExtension(source) : null;
-  const path = downloaded?.path || resolve(source);
-  try {
-    if (!remote) {
-      let details;
-      try { details = await stat(path); }
-      catch { throw new Error(`VSIX file does not exist: ${path}`); }
-      if (!details.isFile()) throw new Error(`Not a VSIX file: ${path}`);
-    }
-    runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', path, '--force']);
-    const label = downloaded?.label || await extensionLabel(path);
-    console.log(label ? `Extension '${label}' was successfully installed in ${productName}.` : `Extension installed in ${productName} from ${source}`);
-  } finally {
-    await downloaded?.cleanup();
-  }
 }
 
 async function doctor() {
@@ -453,7 +489,7 @@ try {
   else if (!command) await launch();
   else if (command === 'setup') await setup();
   else if (command === 'configure-languages') await configureLanguages(arguments_.join(' ') || undefined);
-  else if (command === 'install-extension' || command === '--install-extension') await installExtension(argument);
+  else if (command === 'install-extension') throw new Error(`Use ${commandName} --install-extension <extension-id|local-vsix-path|https-url>.`);
   else if (command === 'add-lang' || command === '--add-lang') await changeLanguage(argument, true);
   else if (command === 'remove-lang' || command === '--remove-lang') await changeLanguage(argument, false);
   else if (command === 'list-langs' || command === '--list-langs') await listLanguages();
@@ -461,7 +497,7 @@ try {
   else if (command === 'catalog' || command === '--catalog') await configureCatalog(argument);
   else if (command === 'doctor') await doctor();
   else if (command === '--help' || command === '-h' || command === 'help') usage();
-  else await openFolder(command);
+  else await launchArguments([command, ...arguments_]);
 } catch (error) {
   if (jsonStatusRequested) console.error(JSON.stringify({ schemaVersion: 1, error: { code: 'LANGUAGE_STATUS_FAILED', message: error.message } }));
   else console.error(`${commandName}: ${error.message}`);

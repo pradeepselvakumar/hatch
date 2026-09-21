@@ -111,3 +111,26 @@ export async function downloadExtension(url, { fetchImplementation = globalThis.
     throw error;
   }
 }
+
+// Keep downloaded VSIX files alive until the synchronous VS Code CLI exits.
+export async function withDownloadedExtensions(args, operation, downloadOptions) {
+  const forwarded = [...args];
+  const downloads = [];
+  try {
+    for (let index = 0; index < forwarded.length; index++) {
+      const value = forwarded[index];
+      const inline = value.startsWith('--install-extension=');
+      if (!inline && value !== '--install-extension') continue;
+      const sourceIndex = inline ? index : ++index;
+      const source = inline ? value.slice('--install-extension='.length) : forwarded[sourceIndex];
+      // Drive-letter paths are local files, not URL schemes.
+      if (!source || /^[a-z]:/i.test(source) || !isRemoteExtensionUrl(source)) continue;
+      const downloaded = await downloadExtension(source, downloadOptions);
+      downloads.push(downloaded);
+      forwarded[sourceIndex] = inline ? `--install-extension=${downloaded.path}` : downloaded.path;
+    }
+    return await operation(forwarded);
+  } finally {
+    await Promise.all(downloads.map(downloaded => downloaded.cleanup()));
+  }
+}

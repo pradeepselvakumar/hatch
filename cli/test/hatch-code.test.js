@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, cp, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,52 @@ import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWind
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = resolve(here, '../bin/hatch-code.js');
 const repositoryRoot = resolve(here, '../..');
+
+test('preserves user settings across launch, setup, and extension operations', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-settings-'));
+  try {
+    const home = join(temporary, 'home');
+    const environment = { HATCH_HOME: home, HATCH_CODE_BIN: await fakeCode(temporary), FAKE_CODE_LOG: join(temporary, 'code.log') };
+    assert.equal(run(['setup'], environment).status, 0);
+    const settingsPath = join(home, 'vscode', 'user-data', 'User', 'settings.json');
+    const initial = JSON.parse(await readFile(settingsPath, 'utf8'));
+    assert.equal(initial['workbench.colorTheme'], 'Default Dark Modern');
+    await writeFile(settingsPath, `{
+      // Theme selected in the editor
+      "workbench.colorTheme": "GitHub Dark",
+      "editor.fontSize": 17,
+      "editor.formatOnSave": false,
+      "[python]": { "editor.tabSize": 4, },
+      "custom.text": "https://example.test/*literal*/,}",
+      /* These restrictions must be restored. */
+      "chat.disableAIFeatures": false,
+      "github.copilot.enable": { "*": true, "python": true },
+      "telemetry.telemetryLevel": "all",
+    }`);
+    for (const args of [[], [], ['setup'], ['--install-extension', 'GitHub.github-vscode-theme'], ['configure-languages', 'none']]) {
+      const result = run(args, environment);
+      assert.equal(result.status, 0, result.stderr);
+      const saved = JSON.parse(await readFile(settingsPath, 'utf8'));
+      assert.equal(saved['workbench.colorTheme'], 'GitHub Dark');
+      assert.equal(saved['editor.fontSize'], 17);
+      assert.equal(saved['editor.formatOnSave'], false);
+      assert.deepEqual(saved['[python]'], { 'editor.tabSize': 4 });
+      assert.equal(saved['custom.text'], 'https://example.test/*literal*/,}');
+      assert.equal(saved['chat.disableAIFeatures'], true);
+      assert.deepEqual(saved['github.copilot.enable'], { '*': false });
+      assert.equal(saved['telemetry.telemetryLevel'], 'off');
+    }
+    for (const invalid of ['{"workbench.colorTheme":', '[]', 'null', '{ /* unfinished']) {
+      await writeFile(settingsPath, invalid);
+      const result = run([], environment);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /settings have been preserved/);
+      assert.equal(await readFile(settingsPath, 'utf8'), invalid);
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
 
 test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and reports failures', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-cpp home-'));
@@ -80,6 +126,125 @@ function run(args, environment) {
   });
 }
 
+test('forwards editor options and extension operations while enforcing isolation', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-forward-'));
+  try {
+    const code = await fakeCode(temporary);
+    const recorder = join(temporary, 'recorder.cjs');
+    const log = join(temporary, 'args.jsonl');
+    await writeFile(recorder, 'require("fs").appendFileSync(process.env.FAKE_CODE_LOG, JSON.stringify(process.argv.slice(2)) + "\\n");');
+    await writeFile(code, process.platform === 'win32'
+      ? `@echo off\r\n"${process.execPath}" "${recorder}" %*\r\n`
+      : `#!/bin/sh\nexec '${process.execPath.replace(/'/g, "'\\''")}' '${recorder.replace(/'/g, "'\\''")}' "$@"\n`);
+    const home = join(temporary, 'private home');
+    const folder = join(temporary, 'student folder');
+    await mkdir(folder);
+    await writeFile(join(folder, 'keep.txt'), 'unchanged');
+    const environment = { HATCH_HOME: home, HATCH_CODE_BIN: code, FAKE_CODE_LOG: log };
+    const cases = [
+      [['--uninstall-extension', 'publisher.old'], ['--uninstall-extension', 'publisher.old']],
+      [['--install-extension', 'publisher.first', '--install-extension', 'publisher.second', '--', '--force'], ['--install-extension', 'publisher.first', '--install-extension', 'publisher.second', '--force']],
+      [['--install-extension=publisher.first'], ['--install-extension=publisher.first']],
+      [['--reuse-window', folder], [folder, '--reuse-window']],
+      [[folder, '--reuse-window'], [folder, '--reuse-window']],
+      [['-r'], ['--reuse-window']],
+      [[folder, '--', '--reuse-window', '--wait'], [folder, '--reuse-window', '--wait']],
+      [['--', '--goto', 'a file.js:12:3', '--wait'], ['--goto', 'a file.js:12:3', '--wait']],
+      [['--', '--list-extensions', '--show-versions'], ['--list-extensions', '--show-versions']],
+      [[folder], ['--new-window', folder]],
+    ];
+    for (const [input, expected] of cases) {
+      await writeFile(log, '');
+      const result = run(input, environment);
+      assert.equal(result.status, 0, result.stderr);
+      const calls = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+      assert.deepEqual(calls, [[
+        '--user-data-dir', join(home, 'vscode', 'user-data'),
+        '--extensions-dir', join(home, 'vscode', 'extensions'), ...expected,
+        '--disable-extension', 'github.copilot', '--disable-extension', 'github.copilot-chat',
+      ]]);
+    }
+    assert.deepEqual(await readdir(folder), ['keep.txt']);
+    assert.equal(await readFile(join(folder, 'keep.txt'), 'utf8'), 'unchanged');
+    for (const input of [
+      ['--install-extension'], ['--uninstall-extension', '--reuse-window'],
+      [folder, '--wait'], ['install-extension', 'old.vsix'],
+      ['--', '--user-data-dir', temporary], ['--', '--extensions-dir=elsewhere'],
+      ['--', '--profile', 'Other'], ['--', '--enable-extension=github.copilot'],
+      ['--', 'chat', 'hello'],
+      ['--', '--', '--user-data-dir', temporary],
+    ]) {
+      await writeFile(log, '');
+      assert.notEqual(run(input, environment).status, 0, JSON.stringify(input));
+      assert.equal(await readFile(log, 'utf8'), '');
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('remote install flags download VSIX files and clean up after success and failure', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-remote-cli-'));
+  try {
+    const code = await fakeCode(temporary);
+    const preload = join(temporary, 'fetch.cjs');
+    const recorder = join(temporary, 'record.cjs');
+    const log = join(temporary, 'calls.json');
+    await writeFile(preload, `globalThis.fetch = async url => {
+      if (url.pathname.includes('offline')) throw new Error('Simulated network failure');
+      if (url.pathname.includes('missing')) return new Response('missing', { status: 404 });
+      return new Response('test VSIX', { headers: { 'content-type': url.pathname.includes('html') ? 'text/html' : 'application/octet-stream' } });
+    };`);
+    await writeFile(recorder, `const fs = require('fs');
+      const args = process.argv.slice(2);
+      for (let i = 0; i < args.length; i++) {
+        const source = args[i] === '--install-extension' ? args[i + 1] : args[i].startsWith('--install-extension=') ? args[i].slice(20) : '';
+        if (source && source.endsWith('.vsix') && fs.readFileSync(source, 'utf8') !== 'test VSIX') process.exit(9);
+      }
+      fs.writeFileSync(process.env.FAKE_CODE_LOG, JSON.stringify(args));
+      process.exit(Number(process.env.FAKE_EXIT || 0));`);
+    await writeFile(code, process.platform === 'win32'
+      ? `@echo off\r\n"${process.execPath}" "${recorder}" %*\r\n`
+      : `#!/bin/sh\nexec '${process.execPath.replace(/'/g, "'\\''")}' '${recorder.replace(/'/g, "'\\''")}' "$@"\n`);
+    const home = join(temporary, 'home');
+    const local = join(temporary, 'local extension.vsix');
+    await writeFile(local, 'test VSIX');
+    const env = { ...process.env, HATCH_HOME: home, HATCH_CODE_BIN: code, FAKE_CODE_LOG: log, TMPDIR: temporary, TEMP: temporary, TMP: temporary };
+    for (const [args, failure] of [
+      [['--install-extension', 'https://example.test/one.vsix', '--install-extension', 'publisher.name', '--install-extension', local, '--', '--force'], false],
+      [['--install-extension=https://example.test/one.vsix'], false],
+      [['--', '--install-extension', 'https://example.test/one.vsix', '--install-extension=https://example.test/two.vsix'], false],
+      [['--install-extension', 'https://example.test/one.vsix'], true],
+    ]) {
+      const result = spawnSync(process.execPath, ['--require', preload, cli, ...args], { encoding: 'utf8', env: { ...env, FAKE_EXIT: failure ? '7' : '0' } });
+      assert.equal(result.status, failure ? 1 : 0, result.stderr);
+      if (failure) assert.match(result.stderr, /exit code 7/);
+      const forwarded = JSON.parse(await readFile(log, 'utf8'));
+      assert.ok(!forwarded.some(value => value.includes('https://')));
+      assert.equal(forwarded[forwarded.indexOf('--extensions-dir') + 1], join(home, 'vscode', 'extensions'));
+      assert.equal(forwarded.includes('--force'), args.includes('--force'));
+      assert.ok(forwarded.some(value => value.includes('hatch-extension-')));
+      assert.deepEqual((await readdir(temporary)).filter(name => name.startsWith('hatch-extension-')), []);
+    }
+    for (const [url, message] of [
+      ['https://example.test/html', /HTML page/],
+      ['https://example.test/missing', /404/],
+      ['https://example.test/offline', /Simulated network failure/],
+      ['http://example.test/extension.vsix', /HTTPS/],
+    ]) {
+      await writeFile(log, '');
+      const result = spawnSync(process.execPath, ['--require', preload, cli, '--install-extension', 'https://example.test/one.vsix', '--install-extension', url], { encoding: 'utf8', env });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, message);
+      assert.equal(await readFile(log, 'utf8'), '');
+      assert.deepEqual((await readdir(temporary)).filter(name => name.startsWith('hatch-extension-')), []);
+    }
+    assert.equal(await readFile(local, 'utf8'), 'test VSIX');
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 test('repeated setup does not force Marketplace extension replacement', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-repeat-setup-'));
   try {
@@ -130,10 +295,11 @@ test('setup finishes after Marketplace, removal, and remote extension failures',
     }
     assert.match(await readFile(log, 'utf8'), /--install-extension test.second/);
     assert.ok(await stat(join(home, 'vscode', 'user-data', 'User', 'settings.json')));
-    const explicit = spawnSync(process.execPath, [join(app, 'cli', 'bin', 'hatch-code.js'), 'install-extension', 'https://127.0.0.1:1/missing.vsix'], {
+    const explicit = spawnSync(process.execPath, [join(app, 'cli', 'bin', 'hatch-code.js'), '--install-extension', 'test.first'], {
       encoding: 'utf8', env: { ...process.env, HATCH_HOME: home, HATCH_CODE_BIN: code },
     });
     assert.notEqual(explicit.status, 0);
+    assert.match(explicit.stderr, /exit code 7/);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -825,7 +991,7 @@ test('installs a local VSIX in the isolated Hatch extension directory', async ()
     const log = join(temporary, 'code.log');
     await writeFile(vsix, 'test VSIX');
 
-    const result = run(['install-extension', vsix], {
+    const result = run(['--install-extension', vsix], {
       HATCH_HOME: hatchHome,
       HATCH_CODE_BIN: code,
       FAKE_CODE_LOG: log,
