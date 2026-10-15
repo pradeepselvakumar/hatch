@@ -12,6 +12,7 @@
   "update.showReleaseNotes": false,
   "workbench.tips.enabled": false,
   "extensions.ignoreRecommendations": true,
+  "explorer.compactFolders": false,
   "github.copilot.enable": {
     "*": false
   },
