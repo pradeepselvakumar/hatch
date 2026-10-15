@@ -1,3 +1,5 @@
+2026-10-14: C++ catalog now requires GCC 15+, using -dumpfullversion rather than parsing GCC's banner. Windows x64 replaces insufficient compiler capability with its private pinned GCC 16.1 toolchain. Linux readiness additionally checks g++-15 for course task compatibility; automatic Linux compiler installation remains unsupported. Course macOS folder tasks selecting clang++ must be changed to g++-15 by the workspace owner. Existing workspace files and system compilers are preserved. Real print/println Run/F5 validation remains pending. Automated validation: all 38 CLI tests pass; git diff --check passes.
+
 # Developer Handoff: Hatch Code
 
 2026-09-21 settings persistence: profile synchronization now merges bundled

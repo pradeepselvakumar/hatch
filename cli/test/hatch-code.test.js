@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { LanguageManager, prependPath } from '../lib/language-manager.js';
+import { LanguageManager, prependPath, commandWorks } from '../lib/language-manager.js';
 import { MacosCpp } from '../lib/macos-cpp.js';
 import { configureShellPath } from '../lib/shell-path.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
@@ -15,6 +15,17 @@ import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration
 import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
+test('GCC readiness rejects old compilers and probes the numeric GCC version', () => {
+  for (const command of ['g++', 'g++-15']) {
+    for (const [version, expected] of [['13.3.0', false], ['14.2.0', false], ['15.1.0', true], ['16.1.0', true], ['garbage', false]]) {
+      assert.equal(commandWorks(command, {}, '15.0.0', (executable, args) => {
+        assert.equal(executable, command);
+        assert.deepEqual(args, ['-dumpfullversion']);
+        return { status: 0, stdout: `${version}\n` };
+      }), expected);
+    }
+  }
+});
 const cli = resolve(here, '../bin/hatch-code.js');
 const repositoryRoot = resolve(here, '../..');
 

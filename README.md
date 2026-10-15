@@ -302,3 +302,5 @@ language runtimes unchanged. The `--uninstall` alias remains available.
 Coding agents and contributors should start with [AGENTS.md](AGENTS.md). The
 current architecture, release status, known limitations, and resume checklist
 are in [DEVELOPER-HANDOFF.md](DEVELOPER-HANDOFF.md).
+
+C++ readiness requires GCC 15 or newer. Windows x64 installs private GCC 16.1 when an older compiler is found. Linux requires g++-15 plus GDB for the supplied course tasks; install GCC 15 using your distribution before enabling C++. Hatch does not currently provision Linux GCC. Tasks must use -std=c++23 and, on Windows, -lstdc++exp. On macOS both single-file and folder tasks must select g++-15; a task explicitly selecting clang++ bypasses Hatch's GCC selection.

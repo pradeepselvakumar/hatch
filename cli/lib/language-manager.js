@@ -76,7 +76,7 @@ async function sha256(path) {
   return hash.digest('hex');
 }
 
-function commandWorks(command, environment = process.env, minimumVersion) {
+export function commandWorks(command, environment = process.env, minimumVersion, run = spawnSync) {
   let executable = command;
   if (command === 'node') {
     // Probe the runtime the editor will find on PATH, not the Node running Hatch.
@@ -86,7 +86,8 @@ function commandWorks(command, environment = process.env, minimumVersion) {
       .find(candidate => existsSync(candidate));
     if (!executable) return false;
   }
-  const result = spawnSync(executable, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable), env: environment });
+  const gcc = /^g\+\+(?:-\d+)?(?:\.exe)?$/.test(command);
+  const result = run(executable, [gcc && minimumVersion ? '-dumpfullversion' : '--version'], { encoding: 'utf8', shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable), env: environment });
   if (result.error || result.status !== 0) return false;
   if (!minimumVersion) return true;
   const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(result.stdout.trim());
@@ -192,7 +193,10 @@ export class LanguageManager {
   async capabilityStatus(id, pack) {
     const managedEnvironment = this.managedEnvironment(id, pack);
     const environment = managedEnvironment || process.env;
-    const runtimeMissing = missingCommands(pack.runtimeCommands, environment, pack.minimumCommandVersions);
+    // Linux tasks invoke GCC 15 directly; an older default g++ can coexist.
+    const linuxCpp = id === 'cpp' && process.platform === 'linux';
+    const runtimeMissing = missingCommands(linuxCpp ? [['g++-15']] : pack.runtimeCommands,
+      environment, linuxCpp ? { 'g++-15': '15.0.0' } : pack.minimumCommandVersions);
     if (id === 'cpp' && this.macosCpp && !managedEnvironment) runtimeMissing.push(['g++-15']);
     const runMissing = missingCommands(pack.runCommands, environment, pack.minimumCommandVersions);
     const debugMissing = missingCommands(pack.debugCommands, environment, pack.minimumCommandVersions);

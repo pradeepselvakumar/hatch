@@ -186,6 +186,9 @@
     },
     "cpp": {
       "name": "C / C++",
+      "minimumCommandVersions": {
+        "g++": "15.0.0"
+      },
       "extensions": [
         "ms-vscode.cpptools"
       ],

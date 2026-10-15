@@ -19,5 +19,7 @@
   "chat.agent.enabled": false,
   "workbench.welcome.enabled": false,
   "onboarding.enabled": false,
-  "chat.disableAIFeatures": true
+  "chat.disableAIFeatures": true,
+  "workbench.editor.enablePreview": false,
+  "workbench.editor.enablePreviewFromQuickOpen": false
 }

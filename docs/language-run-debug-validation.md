@@ -1,3 +1,5 @@
+2026-10-14 C++ print/println policy: GCC 13/14 rejection and GCC 15/16 numeric version detection have automated coverage. Real Windows/macOS/Linux compile, Run, Ctrl+F5 and F5 checks with <print>, std::print and std::println remain PENDING. Use the course task flags (-std=c++23; Windows additionally -lstdc++exp). Linux must provide g++-15 and GDB. The supplied macOS folder task selects clang++ and needs g++-15 before it exercises Hatch's compiler. No new real-editor pass is claimed. Automated validation: all 38 CLI tests pass; git diff --check passes.
+
 # Language run and debug validation
 
 2026-09-21 settings persistence: isolated CLI regression coverage verifies
