@@ -2,6 +2,17 @@
 
 # Language run and debug validation
 
+2026-11-13 startup settings source: all 40 CLI tests pass, including local
+updates, conditional HTTPS requests, fallback, and packaged settings source
+handling with a stub editor. Windows, macOS, and Linux branded archives build.
+Real-editor settings refresh and Run/F5 were not exercised for this change.
+
+2026-10-22 base extension: `impleta.vcr` is now included in the base manifest
+and rebuilt local Windows/macOS/Linux BHCCCode archives. Automated packaged
+setup checks verify the install request using a stub editor. Real Marketplace
+installation, extension activation, and applicable Run/F5 checks remain
+PENDING on all platforms. No installed user profile was modified.
+
 2026-09-21 settings persistence: isolated CLI regression coverage verifies
 GitHub Dark selection, font and formatting preferences, extension settings,
 JSONC input, and managed restrictions across repeated launches, setup,

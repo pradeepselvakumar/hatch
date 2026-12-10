@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { LanguageManager, prependPath, commandWorks } from '../lib/language-manager.js';
 import { MacosCpp } from '../lib/macos-cpp.js';
 import { configureShellPath } from '../lib/shell-path.js';
+import { SettingsSource } from '../lib/settings-source.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
 import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
@@ -70,6 +71,63 @@ test('preserves user settings across launch, setup, and extension operations', a
       assert.match(result.stderr, /settings have been preserved/);
       assert.equal(await readFile(settingsPath, 'utf8'), invalid);
     }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('startup applies a configured settings file and falls back to its last valid contents', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-settings-source-'));
+  try {
+    const home = join(temporary, 'home');
+    const environment = { HATCH_HOME: home, HATCH_CODE_BIN: await fakeCode(temporary), FAKE_CODE_LOG: join(temporary, 'code.log') };
+    const settingsPath = join(home, 'vscode', 'user-data', 'User', 'settings.json');
+    const source = join(temporary, 'managed settings.json');
+    const readSettings = async () => JSON.parse(await readFile(settingsPath, 'utf8'));
+    assert.equal(run(['setup'], environment).status, 0);
+    await writeFile(settingsPath, JSON.stringify({ 'editor.fontSize': 18, 'editor.tabSize': 2 }));
+    await writeFile(source, '{ // Managed\n "editor.fontSize": 20, "chat.disableAIFeatures": false, }');
+    assert.equal(run(['--settings-source', source], environment).status, 0);
+    assert.equal(run([], environment).status, 0);
+    assert.equal((await readSettings())['editor.fontSize'], 20);
+    assert.equal((await readSettings())['editor.tabSize'], 2);
+    assert.equal((await readSettings())['chat.disableAIFeatures'], true);
+
+    await writeFile(source, '{"editor.fontSize": 22}');
+    assert.equal(run([], environment).status, 0);
+    assert.equal((await readSettings())['editor.fontSize'], 22);
+    await writeFile(source, '[]');
+    await writeFile(settingsPath, '{"editor.fontSize": 18}');
+    const fallback = run([], environment);
+    assert.equal(fallback.status, 0, fallback.stderr);
+    assert.match(fallback.stderr, /Could not refresh/);
+    assert.equal((await readSettings())['editor.fontSize'], 22);
+    assert.equal(run(['--settings-source', '--disable'], environment).status, 0);
+    await writeFile(settingsPath, '{"editor.fontSize": 18}');
+    assert.equal(run([], environment).status, 0);
+    assert.equal((await readSettings())['editor.fontSize'], 18);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('HTTPS settings refresh uses an ETag and retains validated settings on failure', async t => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch-settings-https-'));
+  try {
+    const url = 'https://example.test/settings.json';
+    const manager = new SettingsSource(temporary, url);
+    const response = t.mock.method(globalThis, 'fetch', async () => new Response('{"editor.fontSize": 20}', {
+      headers: { etag: '"first"' },
+    }));
+    assert.deepEqual(await manager.read(), { 'editor.fontSize': 20 });
+    response.mock.mockImplementation(async () => new Response(null, { status: 304 }));
+    assert.deepEqual(await manager.read(), { 'editor.fontSize': 20 });
+    assert.equal(response.mock.calls[1].arguments[1].headers['If-None-Match'], '"first"');
+    response.mock.mockImplementation(async () => new Response('<html>'));
+    assert.deepEqual(await manager.read(), { 'editor.fontSize': 20 });
+    await manager.configure('https://example.test/other.json');
+    assert.deepEqual(await manager.read(), {});
+    assert.equal(await manager.configure('--reset'), url);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -437,6 +495,7 @@ test('builds a branded release with a renamed command, packaged icon, and instal
       '--target', 'linux',
       '--name', 'Campus Code Test',
       '--command', 'campus-code',
+      '--settings-source', 'managed settings.json',
       '--icon', join(repositoryRoot, 'release', 'test', 'fixtures', 'icon.svg'),
       '--extension-url', 'https://example.test/extensions/first.vsix',
       '--extension-url', 'https://example.test/extensions/second.vsix',
@@ -452,12 +511,14 @@ test('builds a branded release with a renamed command, packaged icon, and instal
       productName: 'Campus Code Test',
       commandName: 'campus-code',
       iconPath: 'branding/icon.svg',
+      settingsSource: 'managed settings.json',
     });
     const packageConfig = JSON.parse(await readFile(join(temporary, 'cli', 'package.json'), 'utf8'));
     assert.deepEqual(packageConfig.bin, { 'campus-code': 'bin/campus-code.js' });
     const extensionConfig = JSON.parse(await readFile(join(temporary, 'vscode-profile', 'extensions.json'), 'utf8'));
     assert.deepEqual(extensionConfig.enabled, [
       'esbenp.prettier-vscode',
+      'impleta.vcr',
       'https://example.test/extensions/first.vsix',
       'https://example.test/extensions/second.vsix',
     ]);
@@ -471,6 +532,9 @@ test('builds a branded release with a renamed command, packaged icon, and instal
     assert.match(help.stdout, /Remove Campus Code Test from this user account/);
 
     const code = await fakeCode(join(temporary, 'fake-code'));
+    const home = join(temporary, 'hatch-home');
+    await mkdir(home);
+    await writeFile(join(home, 'managed settings.json'), '{"editor.fontSize": 23}');
     const codeLog = join(temporary, 'setup-code.log');
     const fetchPreload = join(temporary, 'mock-fetch.mjs');
     await writeFile(fetchPreload, "globalThis.fetch = async () => new Response('VSIX contents', { headers: { 'content-type': 'application/octet-stream' } });\n");
@@ -478,18 +542,21 @@ test('builds a branded release with a renamed command, packaged icon, and instal
       encoding: 'utf8',
       env: {
         ...process.env,
-        HATCH_HOME: join(temporary, 'hatch-home'),
+        HATCH_HOME: home,
         HATCH_CODE_BIN: code,
         FAKE_CODE_LOG: codeLog,
         NODE_OPTIONS: `--import=${pathToFileURL(fetchPreload).href}`,
       },
     });
     assert.equal(setup.status, 0, setup.stderr);
+    const settings = JSON.parse(await readFile(join(home, 'vscode', 'user-data', 'User', 'settings.json'), 'utf8'));
+    assert.equal(settings['editor.fontSize'], 23);
     const setupInvocations = (await readFile(codeLog, 'utf8')).trim().split(/\r?\n/);
-    assert.equal(setupInvocations.length, 3);
+    assert.equal(setupInvocations.length, 4);
     assert.match(setupInvocations[0], /--install-extension esbenp\.prettier-vscode/);
-    assert.match(setupInvocations[1], /--install-extension .*extension\.vsix/);
+    assert.match(setupInvocations[1], /--install-extension impleta\.vcr/);
     assert.match(setupInvocations[2], /--install-extension .*extension\.vsix/);
+    assert.match(setupInvocations[3], /--install-extension .*extension\.vsix/);
 
     const instructions = await readFile(readme, 'utf8');
     assert.match(instructions, /^# Campus Code Test Installation Guide/);
@@ -885,7 +952,8 @@ test('configures an exact language set in one setup pass and removes deselected 
     assert.equal(configured.status, 0, configured.stderr);
     assert.deepEqual(JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8')), { enabled: ['first', 'second'] });
     let invocation = await readFile(log, 'utf8');
-    assert.equal((invocation.match(/--install-extension/g) || []).length, 3);
+    assert.equal((invocation.match(/--install-extension/g) || []).length, 4);
+    assert.match(invocation, /--install-extension impleta\.vcr/);
 
     await writeFile(log, '');
     configured = run(['configure-languages', 'first'], environment);

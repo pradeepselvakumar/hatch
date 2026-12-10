@@ -1,6 +1,7 @@
 {
   "enabled": [
-    "esbenp.prettier-vscode"
+    "esbenp.prettier-vscode",
+    "impleta.vcr"
   ],
   "disabled": []
 }

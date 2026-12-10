@@ -2,6 +2,14 @@
 
 # Developer Handoff: Hatch Code
 
+2026-10-22 missing base extension: added `impleta.vcr` to the managed base
+manifest after confirming the October 14 BHCCCode ZIP omitted it. Rebuilt all
+three BHCCCode target ZIPs locally; no release was published. Existing installs
+can run `bhcc-code --install-extension impleta.vcr`, or update application files
+and run setup. Packaged setup regression coverage checks inclusion and the
+editor install invocation. Real Marketplace installation and editor activation
+remain pending; no real-editor Run/F5 result is claimed.
+
 2026-09-21 settings persistence: profile synchronization now merges bundled
 defaults with existing user settings instead of copying over the entire file.
 Theme, font, formatting, language-specific, and extension preferences survive
@@ -290,6 +298,15 @@ uses deferred cleanup for in-use files. Git, VS Code, workspaces, and system
 language runtimes are explicitly preserved.
 
 ## Validation status
+
+2026-11-13 startup settings source: branded releases can set
+`--settings-source`; the installed CLI can override, disable, or reset it.
+Profile sync uses the source's top-level keys as managed settings, then
+reapplies the bundled enforced keys and existing macOS compiler handling.
+The user override and per-source last valid snapshots live under Hatch's
+`config` directory. HTTPS refresh uses a two-second timeout and conditional
+requests when the server provides an ETag.
+All 40 CLI tests pass and all three branded release targets build.
 
 2026-09-10 spaced-home audit: fixed Windows VS Code batch invocation, where
 Node's shell argument joining split private profile/workspace paths at spaces.

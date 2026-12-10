@@ -5,13 +5,14 @@ import { deflateRawSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeSettingsSource } from '../cli/lib/settings-source.js';
 
 const targetNames = new Map([
   ['windows', 'Windows'],
   ['macos', 'macOS'],
   ['linux', 'Linux'],
 ]);
-const valueOptions = new Set(['--target', '--name', '--command', '--icon', '--extension-url']);
+const valueOptions = new Set(['--target', '--name', '--command', '--icon', '--extension-url', '--settings-source']);
 const flagOptions = new Set(['--readme']);
 
 for (let index = 2; index < process.argv.length; index += 1) {
@@ -265,6 +266,8 @@ const target = parseTarget();
 const productName = optionValue('--name') || 'Hatch Code';
 const commandName = optionValue('--command') || commandFromProductName(productName);
 const iconArgument = optionValue('--icon');
+const settingsSourceArgument = optionValue('--settings-source');
+const settingsSource = settingsSourceArgument && normalizeSettingsSource(settingsSourceArgument);
 const extensionUrls = optionValues('--extension-url');
 const generateReadme = process.argv.includes('--readme');
 for (const url of extensionUrls) validateExtensionUrl(url);
@@ -288,6 +291,7 @@ const commonReleaseFiles = [
   'cli/branding.json',
     'cli/lib/extension-installer.js',
     'cli/lib/profile-settings.js',
+  'cli/lib/settings-source.js',
   'cli/lib/language-manager.js',
   'cli/lib/macos-cpp.js',
   'cli/lib/language-selection.js',
@@ -346,7 +350,9 @@ if (iconArgument) {
   await mkdir(dirname(iconDestination), { recursive: true });
   await copyFile(iconSource, iconDestination);
 }
-await writeFile(join(stagingRoot, 'cli', 'branding.json'), `${JSON.stringify({ productName, commandName, iconPath: packagedIconPath }, null, 2)}\n`);
+await writeFile(join(stagingRoot, 'cli', 'branding.json'), `${JSON.stringify({
+  productName, commandName, iconPath: packagedIconPath, settingsSource,
+}, null, 2)}\n`);
 
 const linuxInstallCommand = 'exec "$(dirname "$1")/scripts/bootstrap.sh"';
 const linuxInstallArgument = '"' + linuxInstallCommand.replace(/[\\"`$]/g, character => '\\' + character).replace(/\\/g, '\\\\') + '"';

@@ -20,8 +20,8 @@ const enforcedKeys = new Set([
   'chat.disableAIFeatures',
 ]);
 
-export function mergeSettings(defaults, existing) {
-  const settings = { ...defaults, ...existing };
+export function mergeSettings(defaults, existing, managed) {
+  const settings = { ...defaults, ...existing, ...managed };
   for (const key of enforcedKeys) {
     if (Object.hasOwn(defaults, key)) settings[key] = defaults[key];
   }

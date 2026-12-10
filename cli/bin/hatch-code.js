@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { LanguageManager } from '../lib/language-manager.js';
 import { mergeSettings, parseSettings } from '../lib/profile-settings.js';
+import { SettingsSource, writeSettingsJson } from '../lib/settings-source.js';
 import { configureShellPath } from '../lib/shell-path.js';
 import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration, withDownloadedExtensions } from '../lib/extension-installer.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
@@ -24,6 +25,7 @@ const codeData = join(hatchHome, 'vscode');
 const extensionDir = join(codeData, 'extensions');
 const userDataDir = join(codeData, 'user-data');
 const settingsTarget = join(userDataDir, 'User', 'settings.json');
+const settingsSource = new SettingsSource(hatchHome, branding.settingsSource);
 const extensionConfig = join(profile, 'extensions.json');
 const languagePackConfig = join(profile, 'languages.json');
 const enabledLanguagesFile = join(hatchHome, 'config', 'languages.json');
@@ -63,6 +65,8 @@ Commands:
   language-status [language] --json
                          Report machine-readable language readiness
   catalog [url|--reset]  Show, set, or reset the remote language catalog
+  --settings-source [https-url|path|--reset|--disable]
+                         Show or configure the settings source used at startup
   doctor                 Check ${productName} programs and enabled language capabilities
   uninstall, --uninstall Remove ${productName} from this user account`);
 }
@@ -120,8 +124,7 @@ async function syncProfileSettings() {
       throw new Error(`Cannot read settings at ${settingsTarget}: ${error.message} Fix the file and retry; your settings have been preserved.`);
     }
   }
-  const settings = mergeSettings(defaults, existing);
-  await mkdir(dirname(settingsTarget), { recursive: true });
+  const settings = mergeSettings(defaults, existing, await settingsSource.read());
   if (process.platform === 'darwin') {
     const catalog = await readLanguageCatalog();
     if ((await readEnabledLanguages(catalog)).includes('cpp') && languageManager.macosCpp.ready()) {
@@ -131,7 +134,7 @@ async function syncProfileSettings() {
     }
   }
   if (source === undefined || JSON.stringify(existing) !== JSON.stringify(settings)) {
-    await writeFile(settingsTarget, `${JSON.stringify(settings, null, 2)}\n`);
+    await writeSettingsJson(settingsTarget, settings);
   }
 }
 
@@ -495,6 +498,11 @@ try {
   else if (command === 'list-langs' || command === '--list-langs') await listLanguages();
   else if (command === 'language-status') await languageStatus(arguments_);
   else if (command === 'catalog' || command === '--catalog') await configureCatalog(argument);
+  else if (command === '--settings-source') {
+    if (arguments_.length > 1) throw new Error('--settings-source accepts one value.');
+    const configured = await settingsSource.configure(argument);
+    console.log(`Settings source: ${configured ?? 'disabled'}`);
+  }
   else if (command === 'doctor') await doctor();
   else if (command === '--help' || command === '-h' || command === 'help') usage();
   else await launchArguments([command, ...arguments_]);

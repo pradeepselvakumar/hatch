@@ -92,7 +92,21 @@ preserves all existing Hatch Code names. `--readme` also writes
 `Campus-Code-README.md` beside the ZIPs with branded installation instructions
 for Windows, macOS, and Linux.
 
-Base extensions are configured in `vscode-profile/extensions.json`. Entries in
+To give a branded release a default settings source, pass `--settings-source`:
+
+```bash
+npm run release:build -- --name "BHCC Code" --command bhcc-code --settings-source https://raw.githubusercontent.com/OWNER/REPO/main/settings.json
+```
+
+Use a direct HTTPS URL or a path on the installed machine. Relative paths in
+a release are resolved under `HATCH_HOME`. The build stores the source location
+in the release and does not include a copy of the source file.
+
+Base extensions include Prettier (`esbenp.prettier-vscode`) and `impleta.vcr`
+and are configured in `vscode-profile/extensions.json`. Existing installations
+can add the latter with `hatch-code --install-extension impleta.vcr` (use
+`bhcc-code` for BHCCCode), or rerun setup after updating the application files.
+Entries in
 `enabled` may be VS Code Marketplace IDs or direct HTTPS URLs to VSIX files;
 URL extensions are downloaded and installed at the end of setup. Entries in
 `disabled` must be Marketplace IDs. To add release-specific URLs without
@@ -172,6 +186,30 @@ Overrides for user data, extensions, profiles, and extension enablement,
 chat/agent/server subcommands, and a second `--` separator are rejected.
 Other VS Code flags must follow the separator; unsupported flags before it
 produce an error instead of being silently ignored.
+
+## Startup settings source
+
+Use the installed command to show, change, disable, or reset the source:
+
+```bash
+bhcc-code --settings-source
+bhcc-code --settings-source https://raw.githubusercontent.com/OWNER/REPO/main/settings.json
+bhcc-code --settings-source "./managed settings.json"
+bhcc-code --settings-source --disable
+bhcc-code --settings-source --reset
+```
+
+Use `hatch-code` for the standard release. Relative paths set from the command
+line are resolved from the current directory when saved. Reset restores the
+release default, if one was configured.
+
+Hatch checks the source before starting VS Code and accepts JSON or JSON with
+comments and trailing commas. The source's top-level keys override matching
+preferences in Hatch's private settings, with Hatch's enforced settings applied
+last. Use a source you trust. If the source is unavailable or invalid, Hatch
+uses its last valid copy when available and continues launching. Removing a key
+from the source or disabling it leaves previously applied values in the profile,
+where they can be edited again.
 
 ## Language support
 

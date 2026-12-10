@@ -36,6 +36,9 @@ npm run release:build -- --target linux --name "Campus Code" --icon ./campus.svg
 - `--readme` writes `<name>-README.md` beside the ZIP archives. The guide names
   all three target ZIPs and installers, explains language selection, and uses
   the configured product and command names. It is not included inside a ZIP.
+- `--settings-source` sets the installed release's default startup settings
+  source. Use a direct HTTPS URL or an installed file path. Relative paths
+  resolve under `HATCH_HOME` on the installed machine.
 - `--extension-url` appends a direct HTTPS VSIX URL to the staged
   `vscode-profile/extensions.json`. Repeat the option to add multiple
   extensions. With no `--target`, every URL is included in all three ZIPs. The
