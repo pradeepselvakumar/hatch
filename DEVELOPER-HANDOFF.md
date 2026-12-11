@@ -299,6 +299,13 @@ language runtimes are explicitly preserved.
 
 ## Validation status
 
+2026-12-10 Windows shortcut: bootstrap now generates a PowerShell launcher and
+removes the legacy VBScript after saving the replacement shortcut. The launcher
+uses the selected Node runtime and the installed branded CLI, which refreshes
+settings and prepares the editor's runtime PATH. The Windows regression test
+exercises the generated launcher with a disposable branded install and stub
+editor. See the validation matrix for the console-window probe.
+
 2026-11-13 startup settings source: branded releases can set
 `--settings-source`; the installed CLI can override, disable, or reset it.
 Profile sync uses the source's top-level keys as managed settings, then

@@ -15,6 +15,7 @@ export function hatchOwnedPaths(hatchHome) {
     'app-installing',
     'runtime',
     'npm',
+    'launch-hatch-code.ps1',
     'launch-hatch-code.vbs',
     'launch-hatch-code.log',
     'launch-hatch-code.sh',

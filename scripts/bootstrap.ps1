@@ -113,49 +113,52 @@ function Install-HatchApplication {
   Move-Item -LiteralPath $temporaryApp -Destination $AppHome
 }
 
-function New-HatchDesktopShortcut {
-  $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
-  $npmPrefix = (& npm prefix --global).Trim()
-  $launcher = Join-Path $npmPrefix "$CommandName.cmd"
-  if (-not (Test-Path -LiteralPath $launcher)) { throw "Could not find the $ProductName launcher at $launcher." }
+function New-HatchDesktopShortcut([string]$Desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)) {
+  $hiddenLauncher = Join-Path $HatchHome 'launch-hatch-code.ps1'
+  @'
+param([Parameter(Mandatory = $true)][string]$NodeHome)
 
-  New-Item -ItemType Directory -Path $HatchHome -Force | Out-Null
-  $hiddenLauncher = Join-Path $HatchHome 'launch-hatch-code.vbs'
-  $launchLog = Join-Path $HatchHome 'launch-hatch-code.log'
-  @"
-Set shell = CreateObject("WScript.Shell")
-Set processEnvironment = shell.Environment("PROCESS")
-processEnvironment("PATH") = "$NodeHome;$UserCodeBin;" & processEnvironment("PATH")
+$ErrorActionPreference = 'Stop'
+$env:HATCH_HOME = $PSScriptRoot
+$codeBin = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin'
+$env:Path = "$NodeHome;$codeBin;$env:Path"
+$launchLog = Join-Path $PSScriptRoot 'launch-hatch-code.log'
+$productName = 'Hatch Code'
 
-launcher = "$launcher"
-logFile = "$launchLog"
-command = shell.ExpandEnvironmentStrings("%ComSpec%") & " /d /c call """ & launcher & """ > """ & logFile & """ 2>&1"
+try {
+  $cliHome = Join-Path $PSScriptRoot 'app\cli'
+  $branding = Get-Content -LiteralPath (Join-Path $cliHome 'branding.json') -Raw | ConvertFrom-Json
+  $productName = $branding.productName
+  $cli = Join-Path $cliHome ("bin\" + $branding.commandName + '.js')
+  $node = Join-Path $NodeHome 'node.exe'
+  if (-not (Test-Path -LiteralPath $node -PathType Leaf)) { throw "Node.js was not found at $node." }
 
-On Error Resume Next
-exitCode = shell.Run(command, 0, True)
-errorNumber = Err.Number
-errorDescription = Err.Description
-Err.Clear
+  # In Windows PowerShell, redirected native stderr is emitted as error records.
+  $ErrorActionPreference = 'Continue'
+  & $node $cli 2>&1 | ForEach-Object { [string]$_ } | Out-File -LiteralPath $launchLog -Encoding utf8 -ErrorAction Stop
+  $exitCode = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
 
-If errorNumber <> 0 Or exitCode <> 0 Then
-  details = ""
-  Set fileSystem = CreateObject("Scripting.FileSystemObject")
-  If fileSystem.FileExists(logFile) Then
-    Set logStream = fileSystem.OpenTextFile(logFile, 1)
-    details = Trim(logStream.ReadAll)
-    logStream.Close
-  End If
-  If Len(details) > 3000 Then details = "..." & Right(details, 3000)
-  If errorDescription <> "" Then details = errorDescription & vbCrLf & details
-  If details = "" Then details = "No diagnostic output was produced."
-  shell.Popup "$ProductName could not start." & vbCrLf & vbCrLf & details & vbCrLf & vbCrLf & "Details were saved to:" & vbCrLf & logFile, 0, "$ProductName launch error", 16
-End If
-"@ | Set-Content -LiteralPath $hiddenLauncher -Encoding Unicode -NoNewline
+  if ($exitCode -ne 0) {
+    $details = ([string](Get-Content -LiteralPath $launchLog -Raw)).Trim()
+    if ($details.Length -gt 3000) { $details = '...' + $details.Substring($details.Length - 3000) }
+    if (-not $details) { $details = "Hatch exited with code $exitCode." }
+    throw $details
+  }
+} catch {
+  Add-Type -AssemblyName System.Windows.Forms
+  $newline = [Environment]::NewLine
+  $message = @("$productName could not start.", $_.Exception.Message, "Launch log: $launchLog") -join ($newline + $newline)
+  [void][System.Windows.Forms.MessageBox]::Show($message, "$productName launch error", 'OK', 'Error')
+  exit 1
+}
+'@ | Set-Content -LiteralPath $hiddenLauncher -Encoding Unicode -NoNewline
 
   $shell = New-Object -ComObject WScript.Shell
-  $shortcut = $shell.CreateShortcut((Join-Path $desktop "$ProductName.lnk"))
-  $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
-  $shortcut.Arguments = '"' + $hiddenLauncher + '"'
+  $shortcut = $shell.CreateShortcut((Join-Path $Desktop "$ProductName.lnk"))
+  $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $shortcut.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -NodeHome "{1}"' -f $hiddenLauncher, $NodeHome
+  $shortcut.WindowStyle = 7
   $shortcut.WorkingDirectory = $HatchHome
   $shortcut.Description = "Open the isolated $ProductName development environment"
   $customIcon = if ($IconRelativePath) { Join-Path (Join-Path $AppHome 'cli') $IconRelativePath } else { $null }
@@ -163,6 +166,7 @@ End If
   if ($customIcon -and (Test-Path -LiteralPath $customIcon)) { $shortcut.IconLocation = "$customIcon,0" }
   elseif (Test-Path -LiteralPath $codeIcon) { $shortcut.IconLocation = "$codeIcon,0" }
   $shortcut.Save()
+  Remove-Item -LiteralPath (Join-Path $HatchHome 'launch-hatch-code.vbs') -Force -ErrorAction SilentlyContinue
 }
 
 if (-not (Test-Command 'winget')) {

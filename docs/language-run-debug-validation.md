@@ -2,6 +2,14 @@
 
 # Language run and debug validation
 
+2026-12-10 Windows PowerShell shortcut: the disposable BHCC Code launcher
+test confirmed that startup rereads the settings source, reapplies enforced
+settings, and passes the enabled JavaScript runtime directory first on the
+stub editor's PATH. A Windows window-event probe saw a console show event
+when launching PowerShell with the shortcut's minimized show mode and
+`-WindowStyle Hidden`. A brief console flash is possible. Explorer
+double-click and real-editor Run/F5 remain unverified for this change.
+
 2026-11-13 startup settings source: all 40 CLI tests pass, including local
 updates, conditional HTTPS requests, fallback, and packaged settings source
 handling with a stub editor. Windows, macOS, and Linux branded archives build.

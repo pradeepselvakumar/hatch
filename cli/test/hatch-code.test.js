@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, cp, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1221,6 +1221,87 @@ test('installs a checksum-verified toolchain from an external catalog', async ()
     assert.equal(removed.status, 0, removed.stderr);
     assert.equal((await readFile(installed, 'utf8')).includes('toy 1.0'), true);
     assert.deepEqual(JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8')), { enabled: [] });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test('Windows desktop launcher refreshes branded settings and provides managed runtimes', { skip: process.platform !== 'win32' }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'hatch shortcut-'));
+  try {
+    const home = join(temporary, "student's Hatch home");
+    const app = join(home, 'app');
+    const settings = join(home, 'vscode', 'user-data', 'User', 'settings.json');
+    const source = join(temporary, 'managed settings.json');
+    const legacyLauncher = join(home, 'launch-hatch-code.vbs');
+    const code = await fakeCode(temporary);
+    const runtimeBin = join(home, 'toolchains', 'javascript', '24.20.0', process.platform + '-' + process.arch);
+    const editorPathLog = join(temporary, 'editor-path.log');
+    await mkdir(join(app, 'cli'), { recursive: true });
+    await cp(resolve(here, '../lib'), join(app, 'cli', 'lib'), { recursive: true });
+    await cp(join(repositoryRoot, 'vscode-profile'), join(app, 'vscode-profile'), { recursive: true });
+    await mkdir(join(app, 'cli', 'bin'));
+    await cp(cli, join(app, 'cli', 'bin', 'bhcc-code.js'));
+    await writeFile(join(app, 'cli', 'package.json'), '{"type":"module"}');
+    await writeFile(join(app, 'cli', 'branding.json'), JSON.stringify({
+      productName: 'BHCC Code', commandName: 'bhcc-code', settingsSource: source,
+    }));
+    await mkdir(dirname(settings), { recursive: true });
+    await writeFile(settings, '{"editor.fontSize":16,"chat.disableAIFeatures":false}');
+    await writeFile(source, '{"editor.fontSize":23}');
+    await mkdir(join(home, 'config'));
+    await writeFile(join(home, 'config', 'languages.json'), '{"enabled":["javascript"]}');
+    await mkdir(runtimeBin, { recursive: true });
+    await writeFile(join(runtimeBin, 'node.exe'), '');
+    await writeFile(code, '@echo off\r\nset PATH >"%HATCH_TEST_EDITOR_PATH%"\r\nexit /b 0\r\n');
+    await writeFile(legacyLauncher, '');
+
+    const script = `
+$ErrorActionPreference = 'Stop'
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/bootstrap.ps1'), [ref]$tokens, [ref]$errors)
+if ($errors) { throw ($errors | Out-String) }
+$definition = $ast.Find({ param($item) $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq 'New-HatchDesktopShortcut' }, $true)
+Invoke-Expression $definition.Extent.Text
+$HatchHome = $env:HATCH_TEST_HOME
+$ProductName = 'BHCC Code'
+$NodeHome = $env:HATCH_TEST_NODE_HOME
+$IconRelativePath = $null
+New-HatchDesktopShortcut $env:HATCH_TEST_DESKTOP
+$shell = New-Object -ComObject WScript.Shell
+$shortcut = $shell.CreateShortcut((Join-Path $env:HATCH_TEST_DESKTOP 'BHCC Code.lnk'))
+if ($shortcut.TargetPath -notlike '*\\powershell.exe' -or $shortcut.WindowStyle -ne 7 -or
+    $shortcut.Arguments -notlike '*-WindowStyle Hidden*') { throw 'Unexpected shortcut configuration' }
+$process = Start-Process -FilePath $shortcut.TargetPath -ArgumentList $shortcut.Arguments -WorkingDirectory $shortcut.WorkingDirectory -WindowStyle Hidden -PassThru
+if (-not $process.WaitForExit(15000)) {
+  $process.Kill()
+  throw 'Desktop launcher did not exit'
+}
+exit $process.ExitCode
+`;
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', script], {
+      cwd: repositoryRoot,
+      encoding: 'utf8',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        HATCH_HOME: '',
+        HATCH_CODE_BIN: code,
+        HATCH_TEST_DESKTOP: temporary,
+        HATCH_TEST_HOME: home,
+        HATCH_TEST_NODE_HOME: dirname(process.execPath),
+        HATCH_TEST_EDITOR_PATH: editorPathLog,
+      },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const refreshed = JSON.parse(await readFile(settings, 'utf8'));
+    assert.equal(refreshed['editor.fontSize'], 23);
+    assert.equal(refreshed['chat.disableAIFeatures'], true);
+    const editorPath = (await readFile(editorPathLog, 'utf8')).split(/\r?\n/).find(line => /^path=/i.test(line));
+    assert.ok(editorPath, 'The stub editor did not receive PATH');
+    const firstPathEntry = editorPath.slice(5).split(';')[0];
+    assert.equal(await realpath(firstPathEntry), await realpath(runtimeBin));
+    await assert.rejects(stat(legacyLauncher), { code: 'ENOENT' });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

@@ -46,6 +46,10 @@ packs to enable; pressing Enter accepts the default JavaScript/TypeScript
 support. After installation succeeds, the downloaded ZIP and extracted
 installer directory can be deleted.
 
+On Windows, the desktop shortcut uses PowerShell to start the Hatch CLI.
+If startup fails, the shortcut shows an error dialog with the launch log
+location. Rerun the Windows installer to update an existing desktop shortcut.
+
 On macOS/Linux, setup adds `~/.hatch/bin` (or `HATCH_HOME/bin`) to the current
 user's zsh or Bash startup files. Open a new terminal window after installing.
 This directory exposes the branded Hatch command; the selected Node runtime
