@@ -2,6 +2,23 @@
 
 # Language run and debug validation
 
+2026-12-15: The packaged CLI test checks that `--version` prints the branded
+package version without creating a Hatch home.
+
+2026-12-11 macOS/Linux direct desktop launch: automated tests check arguments
+and runtime settings for both platforms. Native Finder and Linux desktop
+launch plus clean-folder Run/Ctrl+F5 and F5 remain pending for JavaScript,
+TypeScript, Python, C/C++, and Java. On macOS verify GCC 15 and LLDB; on Linux
+verify the installed GCC 15 and GDB.
+
+2026-12-10 direct Windows shortcut: the Windows regression test checks the
+generated `.lnk` target and arguments, startup settings applied during setup,
+the profile paths for all four language packs, and cleanup on language removal.
+The verification profile uses terminal environment settings and the editor
+extensions' own runtime or compiler settings. The clean-folder editor
+Run/Ctrl+F5 and F5 checks remain pending manual validation for JavaScript,
+TypeScript, Python, C/C++, and Java.
+
 2026-12-10 Windows PowerShell shortcut: the disposable BHCC Code launcher
 test confirmed that startup rereads the settings source, reapplies enforced
 settings, and passes the enabled JavaScript runtime directory first on the

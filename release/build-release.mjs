@@ -292,6 +292,7 @@ const commonReleaseFiles = [
     'cli/lib/extension-installer.js',
     'cli/lib/profile-settings.js',
   'cli/lib/settings-source.js',
+  'cli/lib/runtime-profile-settings.js',
   'cli/lib/language-manager.js',
   'cli/lib/macos-cpp.js',
   'cli/lib/language-selection.js',

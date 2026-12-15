@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline/promises';
 import { LanguageManager } from '../lib/language-manager.js';
 import { mergeSettings, parseSettings } from '../lib/profile-settings.js';
 import { SettingsSource, writeSettingsJson } from '../lib/settings-source.js';
+import { mergeRuntimeProfileSettings, runtimeProfileSettings } from '../lib/runtime-profile-settings.js';
 import { configureShellPath } from '../lib/shell-path.js';
 import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration, withDownloadedExtensions } from '../lib/extension-installer.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
@@ -48,6 +49,7 @@ function usage() {
   console.log(`Usage: ${commandName} [folder] [--reuse-window] [-- <VS Code arguments>]
 
 Commands:
+  --version              Print the installed ${productName} launcher version
   (no command)           Start the isolated ${productName} environment
   setup                  Synchronize ${productName} settings, extensions, and language packs
   configure-languages [selection]
@@ -109,7 +111,7 @@ function runHatchCode(args, environment = process.env) {
   runCode([...args, ...disabledBuiltInExtensions.flatMap(id => ['--disable-extension', id])], environment);
 }
 
-async function syncProfileSettings() {
+async function syncProfileSettings({ configureRuntimes = false } = {}) {
   const defaults = JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8'));
   let source;
   let existing = {};
@@ -125,6 +127,14 @@ async function syncProfileSettings() {
     }
   }
   const settings = mergeSettings(defaults, existing, await settingsSource.read());
+  const runtimeState = join(hatchHome, 'config', process.platform === 'win32' ? 'windows-runtime-settings.json' : 'runtime-profile-settings.json');
+  let appliedRuntimes;
+  if (configureRuntimes && ['win32', 'darwin', 'linux'].includes(process.platform)) {
+    const catalog = await readLanguageCatalog();
+    const enabled = await readEnabledLanguages(catalog);
+    const runtimeSettings = runtimeProfileSettings(languageManager, catalog, enabled);
+    appliedRuntimes = await mergeRuntimeProfileSettings(settings, runtimeSettings, runtimeState);
+  }
   if (process.platform === 'darwin') {
     const catalog = await readLanguageCatalog();
     if ((await readEnabledLanguages(catalog)).includes('cpp') && languageManager.macosCpp.ready()) {
@@ -136,6 +146,7 @@ async function syncProfileSettings() {
   if (source === undefined || JSON.stringify(existing) !== JSON.stringify(settings)) {
     await writeSettingsJson(settingsTarget, settings);
   }
+  if (appliedRuntimes) await writeSettingsJson(runtimeState, appliedRuntimes);
 }
 
 async function readLanguageCatalog() {
@@ -182,7 +193,7 @@ async function trySetupExtension(source, action, operation) {
 }
 
 async function setup() {
-  await syncProfileSettings();
+  await syncProfileSettings({ configureRuntimes: true });
   await mkdir(extensionDir, { recursive: true });
   const config = await desiredExtensions();
   const remote = config.enabled.filter(isRemoteExtensionUrl);
@@ -236,6 +247,7 @@ async function changeLanguage(language, enable) {
     }
     console.log(`Restart any open ${productName} windows before using newly installed extensions or managed toolchains.`);
   } else {
+    await syncProfileSettings({ configureRuntimes: true });
     if (wasEnabled) {
       const stillNeeded = new Set((await desiredExtensions()).enabled);
       for (const extension of [...pack.extensions].reverse()) {
@@ -504,6 +516,10 @@ try {
     console.log(`Settings source: ${configured ?? 'disabled'}`);
   }
   else if (command === 'doctor') await doctor();
+  else if (command === '--version') {
+    const metadata = JSON.parse(await readFile(resolve(here, '../package.json'), 'utf8'));
+    console.log(metadata.version);
+  }
   else if (command === '--help' || command === '-h' || command === 'help') usage();
   else await launchArguments([command, ...arguments_]);
 } catch (error) {

@@ -11,6 +11,7 @@ import { LanguageManager, prependPath, commandWorks } from '../lib/language-mana
 import { MacosCpp } from '../lib/macos-cpp.js';
 import { configureShellPath } from '../lib/shell-path.js';
 import { SettingsSource } from '../lib/settings-source.js';
+import { runtimeProfileSettings } from '../lib/runtime-profile-settings.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
 import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
@@ -515,6 +516,13 @@ test('builds a branded release with a renamed command, packaged icon, and instal
     });
     const packageConfig = JSON.parse(await readFile(join(temporary, 'cli', 'package.json'), 'utf8'));
     assert.deepEqual(packageConfig.bin, { 'campus-code': 'bin/campus-code.js' });
+    const versionHome = join(temporary, 'version-home');
+    const version = spawnSync(process.execPath, [join(temporary, 'cli', 'bin', 'campus-code.js'), '--version'], {
+      encoding: 'utf8', env: { ...process.env, HATCH_HOME: versionHome },
+    });
+    assert.equal(version.status, 0, version.stderr);
+    assert.equal(version.stdout.trim(), packageConfig.version);
+    await assert.rejects(stat(versionHome), { code: 'ENOENT' });
     const extensionConfig = JSON.parse(await readFile(join(temporary, 'vscode-profile', 'extensions.json'), 'utf8'));
     assert.deepEqual(extensionConfig.enabled, [
       'esbenp.prettier-vscode',
@@ -580,7 +588,32 @@ test('builds a branded release with a renamed command, packaged icon, and instal
   }
 });
 
-test('creates a macOS app without a custom icon and migrates only its own command shortcut', async t => {
+test('macOS and Linux profiles configure managed runtimes and terminal paths', async () => {
+  const catalog = JSON.parse(await readFile(join(repositoryRoot, 'vscode-profile', 'languages.json'), 'utf8'));
+  const rootFor = id => join('private home', 'toolchains', id);
+  const compilerBin = join(rootFor('cpp'), 'macos-gcc15', 'bin');
+  for (const [platform, terminalPlatform] of [['darwin', 'osx'], ['linux', 'linux']]) {
+    const manager = {
+      macosCpp: platform === 'darwin' ? { bin: compilerBin } : null,
+      platformArtifact: pack => pack.toolchain?.artifacts[platform + '-x64'],
+      managedEnvironment(id, pack) {
+        return this.platformArtifact(pack) || (id === 'cpp' && this.macosCpp);
+      },
+      installDirectory: rootFor,
+    };
+    const settings = runtimeProfileSettings(manager, catalog, ['javascript', 'python', 'cpp', 'java'], platform);
+    const javaHome = platform === 'darwin' ? rootFor('java') + '/Contents/Home' : rootFor('java');
+    assert.deepEqual(settings['debug.javascript.defaultRuntimeExecutable'], { 'pwa-node': join(rootFor('javascript'), 'bin', 'node') });
+    assert.equal(settings['python.defaultInterpreterPath'], join(rootFor('python'), 'bin', 'python3'));
+    assert.equal(settings['java.jdt.ls.java.home'], javaHome);
+    const bins = [join(rootFor('javascript'), 'bin'), join(rootFor('python'), 'bin')];
+    if (platform === 'darwin') bins.push(compilerBin);
+    bins.push(join(javaHome, 'bin'), '${env:PATH}');
+    assert.deepEqual(settings['terminal.integrated.env.' + terminalPlatform], { JAVA_HOME: javaHome, PATH: bins.join(':') });
+  }
+});
+
+test('macOS and Linux desktop shortcuts pass the private profile directly to VS Code', async t => {
   const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
   if (spawnSync(bash, ['--version']).status !== 0) return t.skip('Bash unavailable');
   const temporary = await mkdtemp(join(tmpdir(), 'hatch macos home '));
@@ -589,6 +622,7 @@ test('creates a macOS app without a custom icon and migrates only its own comman
     const functionBody = source.slice(source.indexOf('create_desktop_shortcut() {'), source.indexOf('\nensure_curl()')).replace(/\r\n/g, '\n');
     const harness = join(temporary, 'shortcut-test.sh');
     await writeFile(harness, `set -euo pipefail
+export MSYS2_ARG_CONV_EXCL='*'
 HOME="$(cd "$1" && pwd)"
 hatch_home="$HOME/state"
 node_bin="$2"
@@ -602,19 +636,20 @@ osascript() { printf '%s/Desktop/' "$HOME"; }
 ${functionBody}
 mkdir -p "$HOME/Desktop"
 mkdir -p "$HOME/editor location" "$npm_prefix/bin"
-printf '#!/bin/bash\\nprintf "%%s" "$1"\\n' > "$HOME/editor location/code"
+printf '#!/bin/bash\\nprintf "%%s\\\\n" "$@"\\n' > "$HOME/editor location/code"
 chmod +x "$HOME/editor location/code"
 export PATH="$HOME/editor location:$PATH"
-printf '#!/bin/bash\\nexec "$HATCH_CODE_BIN" "$@"\\n' > "$npm_prefix/bin/$command_name"
+printf '#!/bin/bash\\nprintf "Hatch CLI: " \\nexec "$HATCH_CODE_BIN" "$@"\\n' > "$npm_prefix/bin/$command_name"
 chmod +x "$npm_prefix/bin/$command_name"
 printf '#!/usr/bin/env bash\\nexec %q "$@"\\n' "$hatch_home/launch-hatch-code.sh" > "$HOME/Desktop/$product_name.command"
 create_desktop_shortcut
 test ! -e "$HOME/Desktop/$product_name.command"
 test -x "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher"
-test "$(env -u HATCH_CODE_BIN PATH=/usr/bin:/bin "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher" 'folder with spaces')" = 'folder with spaces'
+expected="$(printf '%s\\n' --user-data-dir "$hatch_home/vscode/user-data" --extensions-dir "$hatch_home/vscode/extensions" --disable-extension github.copilot --disable-extension github.copilot-chat 'folder with spaces')"
+test "$(env -u HATCH_CODE_BIN PATH=/usr/bin:/bin "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher" 'folder with spaces')" = "$expected"
 printf '#!/bin/bash\\nprintf override\\n' > "$HOME/editor location/override"
 chmod +x "$HOME/editor location/override"
-test "$(env PATH=/usr/bin:/bin HATCH_CODE_BIN="$HOME/editor location/override" "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher")" = override
+test "$(env PATH=/usr/bin:/bin HATCH_CODE_BIN="$HOME/editor location/override" "$hatch_home/bin/$command_name")" = 'Hatch CLI: override'
 printf 'user file' > "$HOME/Desktop/$product_name.command"
 create_desktop_shortcut
 test "$(cat "$HOME/Desktop/$product_name.command")" = 'user file'
@@ -622,7 +657,8 @@ test "$(cat "$HOME/Desktop/$product_name.command")" = 'user file'
 uname() { printf Linux; }
 xdg-user-dir() { printf '%s/Desktop' "$HOME"; }
 create_desktop_shortcut
-test "$(env -u HATCH_CODE_BIN PATH=/usr/bin:/bin "$hatch_home/bin/$command_name" 'folder with spaces')" = 'folder with spaces'
+test "$(env -u HATCH_CODE_BIN PATH=/usr/bin:/bin "$hatch_home/bin/$command_name" 'folder with spaces')" = 'Hatch CLI: folder with spaces'
+printf '%s\\n' "$expected"
 `);
     const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/'), dirname(process.execPath).replace(/\\/g, '/')], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
@@ -631,11 +667,11 @@ test "$(env -u HATCH_CODE_BIN PATH=/usr/bin:/bin "$hatch_home/bin/$command_name"
     assert.match(plist, /<key>LSUIElement<\/key><true\/>/);
     const desktop = await readFile(join(temporary, 'Desktop', 'BHCC & Code.desktop'), 'utf8');
     const exec = desktop.match(/^Exec=(.*)$/m)[1];
-    assert.ok(exec.startsWith('"') && exec.endsWith('"'), exec);
-    const executable = exec.slice(1, -1).replace(/\\\\/g, '\\').replace(/\\(["`$\\])/g, '$1').replace(/%%/g, '%');
-    const launch = spawnSync(bash, [executable, 'folder with spaces'], { encoding: 'utf8' });
+    const [executable, ...args] = [...exec.matchAll(/"((?:\\.|[^"\\])*)"/g)]
+      .map(([, value]) => value.replace(/\\\\/g, '\\').replace(/\\(["`$\\])/g, '$1').replace(/%%/g, '%'));
+    const launch = spawnSync(bash, [executable, ...args, 'folder with spaces'], { encoding: 'utf8' });
     assert.equal(launch.status, 0, launch.stderr);
-    assert.equal(launch.stdout, 'folder with spaces');
+    assert.equal(launch.stdout.replace(/\r\n/g, '\n'), result.stdout.replace(/\r\n/g, '\n'));
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -1226,8 +1262,8 @@ test('installs a checksum-verified toolchain from an external catalog', async ()
   }
 });
 
-test('Windows desktop launcher refreshes branded settings and provides managed runtimes', { skip: process.platform !== 'win32' }, async () => {
-  const temporary = await mkdtemp(join(tmpdir(), 'hatch shortcut-'));
+test('Windows installer configures private runtimes and a direct branded editor shortcut', { skip: process.platform !== 'win32' }, async () => {
+  const temporary = await realpath(await mkdtemp(join(tmpdir(), 'hatch shortcut-')));
   try {
     const home = join(temporary, "student's Hatch home");
     const app = join(home, 'app');
@@ -1235,8 +1271,8 @@ test('Windows desktop launcher refreshes branded settings and provides managed r
     const source = join(temporary, 'managed settings.json');
     const legacyLauncher = join(home, 'launch-hatch-code.vbs');
     const code = await fakeCode(temporary);
-    const runtimeBin = join(home, 'toolchains', 'javascript', '24.20.0', process.platform + '-' + process.arch);
-    const editorPathLog = join(temporary, 'editor-path.log');
+    const fakeCodeExe = join(temporary, 'Microsoft VS Code', 'Code.exe');
+    const shortcutPs = join(home, 'launch-hatch-code.ps1');
     await mkdir(join(app, 'cli'), { recursive: true });
     await cp(resolve(here, '../lib'), join(app, 'cli', 'lib'), { recursive: true });
     await cp(join(repositoryRoot, 'vscode-profile'), join(app, 'vscode-profile'), { recursive: true });
@@ -1247,14 +1283,36 @@ test('Windows desktop launcher refreshes branded settings and provides managed r
       productName: 'BHCC Code', commandName: 'bhcc-code', settingsSource: source,
     }));
     await mkdir(dirname(settings), { recursive: true });
-    await writeFile(settings, '{"editor.fontSize":16,"chat.disableAIFeatures":false}');
+    await writeFile(settings, '{"editor.fontSize":16,"chat.disableAIFeatures":false,"terminal.integrated.env.windows":{"HATCH_TEST":"preserved"}}');
     await writeFile(source, '{"editor.fontSize":23}');
     await mkdir(join(home, 'config'));
-    await writeFile(join(home, 'config', 'languages.json'), '{"enabled":["javascript"]}');
-    await mkdir(runtimeBin, { recursive: true });
-    await writeFile(join(runtimeBin, 'node.exe'), '');
-    await writeFile(code, '@echo off\r\nset PATH >"%HATCH_TEST_EDITOR_PATH%"\r\nexit /b 0\r\n');
+    const catalogPath = join(app, 'vscode-profile', 'languages.json');
+    const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
+    const platform = 'win32-' + process.arch;
+    const enabled = ['javascript', 'python', 'cpp', 'java'];
+    const runtimes = {};
+    for (const id of enabled) {
+      const toolchain = catalog.packs[id].toolchain;
+      const artifact = toolchain.artifacts['win32-x64'];
+      toolchain.artifacts[platform] = artifact;
+      const root = join(home, 'toolchains', id, toolchain.version, platform);
+      for (const executable of artifact.executables) {
+        const path = join(root, executable);
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, '');
+      }
+      runtimes[id] = root;
+    }
+    await writeFile(catalogPath, JSON.stringify(catalog));
+    await writeFile(join(home, 'config', 'languages.json'), JSON.stringify({ enabled }));
+    await mkdir(dirname(fakeCodeExe));
+    await writeFile(fakeCodeExe, '');
+    await writeFile(shortcutPs, '');
     await writeFile(legacyLauncher, '');
+    const setup = spawnSync(process.execPath, [join(app, 'cli', 'bin', 'bhcc-code.js'), 'setup'], {
+      encoding: 'utf8', env: { ...process.env, HATCH_HOME: home, HATCH_CODE_BIN: code },
+    });
+    assert.equal(setup.status, 0, setup.stdout + setup.stderr);
 
     const script = `
 $ErrorActionPreference = 'Stop'
@@ -1265,19 +1323,14 @@ $definition = $ast.Find({ param($item) $item -is [System.Management.Automation.L
 Invoke-Expression $definition.Extent.Text
 $HatchHome = $env:HATCH_TEST_HOME
 $ProductName = 'BHCC Code'
-$NodeHome = $env:HATCH_TEST_NODE_HOME
+$UserCodeBin = Join-Path (Split-Path -Parent $env:HATCH_TEST_CODE_EXE) 'bin'
 $IconRelativePath = $null
 New-HatchDesktopShortcut $env:HATCH_TEST_DESKTOP
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut((Join-Path $env:HATCH_TEST_DESKTOP 'BHCC Code.lnk'))
-if ($shortcut.TargetPath -notlike '*\\powershell.exe' -or $shortcut.WindowStyle -ne 7 -or
-    $shortcut.Arguments -notlike '*-WindowStyle Hidden*') { throw 'Unexpected shortcut configuration' }
-$process = Start-Process -FilePath $shortcut.TargetPath -ArgumentList $shortcut.Arguments -WorkingDirectory $shortcut.WorkingDirectory -WindowStyle Hidden -PassThru
-if (-not $process.WaitForExit(15000)) {
-  $process.Kill()
-  throw 'Desktop launcher did not exit'
-}
-exit $process.ExitCode
+if ($shortcut.TargetPath -ne $env:HATCH_TEST_CODE_EXE -or $shortcut.WindowStyle -ne 1) { throw 'Expected a direct VS Code shortcut' }
+$expected = '--user-data-dir "{0}" --extensions-dir "{1}" --disable-extension github.copilot --disable-extension github.copilot-chat' -f (Join-Path $HatchHome 'vscode/user-data'), (Join-Path $HatchHome 'vscode/extensions')
+if ($shortcut.Arguments -ne $expected.Replace('/', '\\')) { throw $shortcut.Arguments }
 `;
     const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', script], {
       cwd: repositoryRoot,
@@ -1285,23 +1338,34 @@ exit $process.ExitCode
       windowsHide: true,
       env: {
         ...process.env,
-        HATCH_HOME: '',
-        HATCH_CODE_BIN: code,
         HATCH_TEST_DESKTOP: temporary,
         HATCH_TEST_HOME: home,
-        HATCH_TEST_NODE_HOME: dirname(process.execPath),
-        HATCH_TEST_EDITOR_PATH: editorPathLog,
+        HATCH_TEST_CODE_EXE: fakeCodeExe,
       },
     });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const refreshed = JSON.parse(await readFile(settings, 'utf8'));
     assert.equal(refreshed['editor.fontSize'], 23);
     assert.equal(refreshed['chat.disableAIFeatures'], true);
-    const editorPath = (await readFile(editorPathLog, 'utf8')).split(/\r?\n/).find(line => /^path=/i.test(line));
-    assert.ok(editorPath, 'The stub editor did not receive PATH');
-    const firstPathEntry = editorPath.slice(5).split(';')[0];
-    assert.equal(await realpath(firstPathEntry), await realpath(runtimeBin));
+    assert.deepEqual(refreshed['debug.javascript.defaultRuntimeExecutable'], { 'pwa-node': join(runtimes.javascript, 'node.exe') });
+    assert.equal(refreshed['python.defaultInterpreterPath'], join(runtimes.python, 'python.exe'));
+    assert.equal(refreshed['C_Cpp.default.compilerPath'], join(runtimes.cpp, 'bin', 'g++.exe'));
+    assert.equal(refreshed['java.jdt.ls.java.home'], runtimes.java);
+    assert.deepEqual(refreshed['terminal.integrated.env.windows'], {
+      HATCH_TEST: 'preserved',
+      JAVA_HOME: runtimes.java,
+      PATH: [runtimes.javascript, runtimes.python, join(runtimes.cpp, 'bin'), join(runtimes.java, 'bin'), '${env:PATH}'].join(';'),
+    });
+    await assert.rejects(stat(shortcutPs), { code: 'ENOENT' });
     await assert.rejects(stat(legacyLauncher), { code: 'ENOENT' });
+    const removed = run(['remove-lang', 'javascript'], { HATCH_HOME: home, HATCH_CODE_BIN: code });
+    assert.equal(removed.status, 0, removed.stderr);
+    const withoutRuntime = JSON.parse(await readFile(settings, 'utf8'));
+    assert.equal(withoutRuntime['debug.javascript.defaultRuntimeExecutable'], undefined);
+    assert.equal(withoutRuntime['terminal.integrated.env.windows'].PATH,
+      [join(runtimes.cpp, 'bin'), join(runtimes.java, 'bin'), runtimes.python, '${env:PATH}'].join(';'));
+    assert.equal(withoutRuntime['terminal.integrated.env.windows'].HATCH_TEST, 'preserved');
+    await stat(join(runtimes.javascript, 'node.exe'));
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

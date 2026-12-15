@@ -46,9 +46,10 @@ packs to enable; pressing Enter accepts the default JavaScript/TypeScript
 support. After installation succeeds, the downloaded ZIP and extracted
 installer directory can be deleted.
 
-On Windows, the desktop shortcut uses PowerShell to start the Hatch CLI.
-If startup fails, the shortcut shows an error dialog with the launch log
-location. Rerun the Windows installer to update an existing desktop shortcut.
+The desktop shortcut starts VS Code with Hatch's private settings and
+extensions. The installer and `hatch-code setup` refresh the profile and set
+paths to installed private language tools. Rerun the installer for your
+platform to update an existing desktop shortcut.
 
 On macOS/Linux, setup adds `~/.hatch/bin` (or `HATCH_HOME/bin`) to the current
 user's zsh or Bash startup files. Open a new terminal window after installing.
@@ -134,6 +135,9 @@ hatch-code setup
 
 ## Using Hatch Code
 
+Run `hatch-code --version` (or `bhcc-code --version` for BHCC Code) to print
+the installed launcher version. Use `hatch-code -- --version` for VS Code's version.
+
 Start the editor from the desktop shortcut or run:
 
 ```bash
@@ -207,8 +211,11 @@ Use `hatch-code` for the standard release. Relative paths set from the command
 line are resolved from the current directory when saved. Reset restores the
 release default, if one was configured.
 
-Hatch checks the source before starting VS Code and accepts JSON or JSON with
-comments and trailing commas. The source's top-level keys override matching
+Hatch reads the source during setup and on launches through the Hatch CLI.
+The source can use JSON or JSON with comments and trailing commas. The direct
+desktop shortcut uses the last applied settings. Run `bhcc-code setup`
+(or `hatch-code setup` for the standard release) to refresh them.
+The source's top-level keys override matching
 preferences in Hatch's private settings, with Hatch's enforced settings applied
 last. Use a source you trust. If the source is unavailable or invalid, Hatch
 uses its last valid copy when available and continues launching. Removing a key

@@ -299,6 +299,24 @@ language runtimes are explicitly preserved.
 
 ## Validation status
 
+2026-12-15: `--version` reads the installed CLI package version and exits
+before profile synchronization or editor launch, including in branded builds.
+
+2026-12-11 macOS/Linux desktop shortcuts: the macOS app bundle invokes the
+saved VS Code command with the private profile arguments. The Linux desktop
+entry invokes that command through its Exec field. Installers and language
+setup save runtime paths to the private profile, including the macOS GCC 15
+wrapper directory for integrated terminals. The terminal command still runs
+the Hatch CLI. See the validation matrix for pending native checks.
+
+2026-12-10 direct Windows shortcut: bootstrap now points the branded shortcut
+at `Code.exe` with the private user-data and extension directories and the
+Copilot disable flags. Installer setup writes managed toolchain paths to the
+private VS Code settings. Setup and language changes refresh the paths. The
+CLI launch still provides its inherited toolchain environment. Legacy
+PowerShell and VBScript shortcuts are migrated on reinstall. See the Windows
+direct-shortcut entry in the validation matrix for editor results.
+
 2026-12-10 Windows shortcut: bootstrap now generates a PowerShell launcher and
 removes the legacy VBScript after saving the replacement shortcut. The launcher
 uses the selected Node runtime and the installed branded CLI, which refreshes

@@ -114,59 +114,23 @@ function Install-HatchApplication {
 }
 
 function New-HatchDesktopShortcut([string]$Desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)) {
-  $hiddenLauncher = Join-Path $HatchHome 'launch-hatch-code.ps1'
-  @'
-param([Parameter(Mandatory = $true)][string]$NodeHome)
-
-$ErrorActionPreference = 'Stop'
-$env:HATCH_HOME = $PSScriptRoot
-$codeBin = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin'
-$env:Path = "$NodeHome;$codeBin;$env:Path"
-$launchLog = Join-Path $PSScriptRoot 'launch-hatch-code.log'
-$productName = 'Hatch Code'
-
-try {
-  $cliHome = Join-Path $PSScriptRoot 'app\cli'
-  $branding = Get-Content -LiteralPath (Join-Path $cliHome 'branding.json') -Raw | ConvertFrom-Json
-  $productName = $branding.productName
-  $cli = Join-Path $cliHome ("bin\" + $branding.commandName + '.js')
-  $node = Join-Path $NodeHome 'node.exe'
-  if (-not (Test-Path -LiteralPath $node -PathType Leaf)) { throw "Node.js was not found at $node." }
-
-  # In Windows PowerShell, redirected native stderr is emitted as error records.
-  $ErrorActionPreference = 'Continue'
-  & $node $cli 2>&1 | ForEach-Object { [string]$_ } | Out-File -LiteralPath $launchLog -Encoding utf8 -ErrorAction Stop
-  $exitCode = $LASTEXITCODE
-  $ErrorActionPreference = 'Stop'
-
-  if ($exitCode -ne 0) {
-    $details = ([string](Get-Content -LiteralPath $launchLog -Raw)).Trim()
-    if ($details.Length -gt 3000) { $details = '...' + $details.Substring($details.Length - 3000) }
-    if (-not $details) { $details = "Hatch exited with code $exitCode." }
-    throw $details
-  }
-} catch {
-  Add-Type -AssemblyName System.Windows.Forms
-  $newline = [Environment]::NewLine
-  $message = @("$productName could not start.", $_.Exception.Message, "Launch log: $launchLog") -join ($newline + $newline)
-  [void][System.Windows.Forms.MessageBox]::Show($message, "$productName launch error", 'OK', 'Error')
-  exit 1
-}
-'@ | Set-Content -LiteralPath $hiddenLauncher -Encoding Unicode -NoNewline
-
+  $codeExe = Join-Path (Split-Path -Parent $UserCodeBin) 'Code.exe'
+  if (-not (Test-Path -LiteralPath $codeExe -PathType Leaf)) { throw "VS Code executable was not found at $codeExe." }
+  $userData = Join-Path $HatchHome 'vscode\user-data'
+  $extensions = Join-Path $HatchHome 'vscode\extensions'
   $shell = New-Object -ComObject WScript.Shell
   $shortcut = $shell.CreateShortcut((Join-Path $Desktop "$ProductName.lnk"))
-  $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-  $shortcut.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -NodeHome "{1}"' -f $hiddenLauncher, $NodeHome
-  $shortcut.WindowStyle = 7
+  $shortcut.TargetPath = $codeExe
+  $shortcut.Arguments = '--user-data-dir "{0}" --extensions-dir "{1}" --disable-extension github.copilot --disable-extension github.copilot-chat' -f $userData, $extensions
+  $shortcut.WindowStyle = 1
   $shortcut.WorkingDirectory = $HatchHome
   $shortcut.Description = "Open the isolated $ProductName development environment"
   $customIcon = if ($IconRelativePath) { Join-Path (Join-Path $AppHome 'cli') $IconRelativePath } else { $null }
-  $codeIcon = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\Code.exe'
   if ($customIcon -and (Test-Path -LiteralPath $customIcon)) { $shortcut.IconLocation = "$customIcon,0" }
-  elseif (Test-Path -LiteralPath $codeIcon) { $shortcut.IconLocation = "$codeIcon,0" }
+  else { $shortcut.IconLocation = "$codeExe,0" }
   $shortcut.Save()
   Remove-Item -LiteralPath (Join-Path $HatchHome 'launch-hatch-code.vbs') -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath (Join-Path $HatchHome 'launch-hatch-code.ps1') -Force -ErrorAction SilentlyContinue
 }
 
 if (-not (Test-Command 'winget')) {

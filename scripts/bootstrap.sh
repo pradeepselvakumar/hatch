@@ -103,7 +103,7 @@ ensure_macos_homebrew() {
   fi
 }
 
-install_macos() {
+find_macos_code() {
   local candidate
   if [ -z "${HATCH_CODE_BIN:-}" ]; then
     for candidate in "$HOME/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'; do
@@ -113,6 +113,10 @@ install_macos() {
       fi
     done
   fi
+}
+
+install_macos() {
+  find_macos_code
   if git_exists && { [ -n "${HATCH_CODE_BIN:-}" ] || command_exists code; }; then
     return
   fi
@@ -120,6 +124,7 @@ install_macos() {
   git_exists || brew install git
   if [ -z "${HATCH_CODE_BIN:-}" ] && ! command_exists code; then
     brew install --cask visual-studio-code
+    find_macos_code
   fi
 }
 
@@ -169,17 +174,24 @@ install_hatch_application() {
 
 create_desktop_shortcut() {
   local desktop shortcut launcher custom_icon app executable display_name icon_entry code_bin desktop_exec
+  local -a editor_args
   launcher="$hatch_home/launch-hatch-code.sh"
   mkdir -p "$hatch_home"
   code_bin="${HATCH_CODE_BIN:-$(type -P code || true)}"
-  if [ -n "$code_bin" ] && [ -f "$code_bin" ]; then
-    code_bin="$(cd -- "$(dirname -- "$code_bin")" && pwd)/$(basename -- "$code_bin")"
+  if [ -n "$code_bin" ] && [[ "$code_bin" != */* ]]; then
+    code_bin="$(type -P "$code_bin" || true)"
   fi
+  if [ -f "$code_bin" ] && [ -x "$code_bin" ]; then
+    code_bin="$(cd -- "$(dirname -- "$code_bin")" && pwd)/$(basename -- "$code_bin")"
+  else
+    echo 'Could not locate the VS Code executable for the desktop shortcut.' >&2
+    return 1
+  fi
+  editor_args=(--user-data-dir "$hatch_home/vscode/user-data" --extensions-dir "$hatch_home/vscode/extensions"
+    --disable-extension github.copilot --disable-extension github.copilot-chat)
   {
     printf '#!/usr/bin/env bash\nexport PATH=%q:$PATH\n' "$node_bin"
-    if [ -n "$code_bin" ]; then
-      printf 'if [ -z "${HATCH_CODE_BIN:-}" ]; then export HATCH_CODE_BIN=%q; fi\n' "$code_bin"
-    fi
+    printf 'if [ -z "${HATCH_CODE_BIN:-}" ]; then export HATCH_CODE_BIN=%q; fi\n' "$code_bin"
     printf 'exec %q "$@"\n' "$npm_prefix/bin/$command_name"
   } > "$launcher"
   chmod +x "$launcher"
@@ -209,7 +221,11 @@ create_desktop_shortcut() {
         icon_entry='<key>CFBundleIconFile</key><string>icon</string>'
       fi
       display_name="$("$node_bin/node" -e 'process.stdout.write(process.argv[1].replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"))' "$product_name")"
-      printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$launcher" > "$executable"
+      {
+        printf '#!/bin/bash\nexec'
+        printf ' %q' "$code_bin" "${editor_args[@]}"
+        printf ' "$@"\n'
+      } > "$executable"
       chmod +x "$executable"
       cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -234,7 +250,7 @@ EOF
     shortcut="$desktop/$product_name.desktop"
     mkdir -p "$desktop"
     # Desktop Entry escaping is distinct from shell escaping.
-    desktop_exec="$("$node_bin/node" -e 'const q = String.fromCharCode(34); process.stdout.write(q + process.argv[1].replace(/[\\"`$]/g, c => "\\" + c).replace(/\\/g, "\\\\").replace(/%/g, "%%") + q)' "$launcher")"
+    desktop_exec="$("$node_bin/node" -e 'const q = String.fromCharCode(34); process.stdout.write(process.argv.slice(1).map(arg => q + arg.replace(/[\\"`$]/g, c => "\\" + c).replace(/\\/g, "\\\\").replace(/%/g, "%%") + q).join(" "))' -- "$code_bin" "${editor_args[@]}")"
     {
       printf '[Desktop Entry]\nType=Application\nVersion=1.0\nName=%s\nComment=Open the isolated %s development environment\nExec=%s\n' "$product_name" "$product_name" "$desktop_exec"
       if [ -n "$icon_relative_path" ]; then printf 'Icon=%s\n' "$app_home/cli/$icon_relative_path"; fi
