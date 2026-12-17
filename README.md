@@ -213,7 +213,9 @@ release default, if one was configured.
 
 Hatch reads the source during setup and on launches through the Hatch CLI.
 The source can use JSON or JSON with comments and trailing commas. The direct
-desktop shortcut uses the last applied settings. Run `bhcc-code setup`
+desktop shortcut opens with the last applied settings. VCR builds with Hatch
+settings support refresh them in the background on activation. With VCR
+disabled, absent, or on an older build, run `bhcc-code setup`
 (or `hatch-code setup` for the standard release) to refresh them.
 The source's top-level keys override matching
 preferences in Hatch's private settings, with Hatch's enforced settings applied

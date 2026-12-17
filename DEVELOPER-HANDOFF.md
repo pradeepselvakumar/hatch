@@ -299,6 +299,10 @@ language runtimes are explicitly preserved.
 
 ## Validation status
 
+2026-12-16: The companion VCR checkout now calls the installed settings-source
+and profile-settings modules on activation in Hatch's private profile. Desktop
+refresh requires distribution of the updated VCR build.
+
 2026-12-15: `--version` reads the installed CLI package version and exits
 before profile synchronization or editor launch, including in branded builds.
 

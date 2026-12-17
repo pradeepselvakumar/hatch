@@ -2,6 +2,9 @@
 
 # Language run and debug validation
 
+2026-12-16: Desktop settings refresh with the updated VCR extension needs
+manual verification on Windows, macOS, and Linux.
+
 2026-12-15: The packaged CLI test checks that `--version` prints the branded
 package version without creating a Hatch home.
 
