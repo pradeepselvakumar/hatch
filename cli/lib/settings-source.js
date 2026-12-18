@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseSettings } from './profile-settings.js';
+import { extensionPlan } from './managed-extensions.js';
 
 export function normalizeSettingsSource(value, baseDirectory) {
   if (/^https:\/\//i.test(value)) {
@@ -84,6 +85,7 @@ export class SettingsSource {
         content = await readFile(source, 'utf8');
       }
       const settings = parseSettings(content);
+      extensionPlan(settings['hatch.extensions']);
       if (etag !== cached?.etag || JSON.stringify(settings) !== JSON.stringify(cached?.settings)) {
         await writeSettingsJson(cachePath, { etag, settings });
       }

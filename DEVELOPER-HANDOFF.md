@@ -299,6 +299,11 @@ language runtimes are explicitly preserved.
 
 ## Validation status
 
+2026-12-18: The CLI and companion VCR use cli/lib/managed-extensions.js
+for hatch.extensions. Both read private extensions.json inventory. CLI invokes
+the isolated editor CLI and VCR uses workbench commands. Enable/disable use
+extensions.allowed. Distribute both updated builds for desktop synchronization.
+
 2026-12-16: The companion VCR checkout now calls the installed settings-source
 and profile-settings modules on activation in Hatch's private profile. Desktop
 refresh requires distribution of the updated VCR build.

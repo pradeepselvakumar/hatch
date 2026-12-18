@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { LanguageManager } from '../lib/language-manager.js';
 import { mergeSettings, parseSettings } from '../lib/profile-settings.js';
+import { applyExtensionRules, extensionPlan, reconcileExtensions } from '../lib/managed-extensions.js';
 import { SettingsSource, writeSettingsJson } from '../lib/settings-source.js';
 import { mergeRuntimeProfileSettings, runtimeProfileSettings } from '../lib/runtime-profile-settings.js';
 import { configureShellPath } from '../lib/shell-path.js';
@@ -111,8 +112,11 @@ function runHatchCode(args, environment = process.env) {
   runCode([...args, ...disabledBuiltInExtensions.flatMap(id => ['--disable-extension', id])], environment);
 }
 
+let managedExtensions = extensionPlan();
+
 async function syncProfileSettings({ configureRuntimes = false } = {}) {
   const defaults = JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8'));
+  const managed = await settingsSource.read();
   let source;
   let existing = {};
   try {
@@ -126,7 +130,14 @@ async function syncProfileSettings({ configureRuntimes = false } = {}) {
       throw new Error(`Cannot read settings at ${settingsTarget}: ${error.message} Fix the file and retry; your settings have been preserved.`);
     }
   }
-  const settings = mergeSettings(defaults, existing, await settingsSource.read());
+  const settings = mergeSettings(defaults, existing, managed);
+  try {
+    managedExtensions = extensionPlan(managed['hatch.extensions'] ?? defaults['hatch.extensions']);
+  } catch (error) {
+    console.warn(error.message);
+    managedExtensions = extensionPlan();
+  }
+  applyExtensionRules(settings, managedExtensions);
   const runtimeState = join(hatchHome, 'config', process.platform === 'win32' ? 'windows-runtime-settings.json' : 'runtime-profile-settings.json');
   let appliedRuntimes;
   if (configureRuntimes && ['win32', 'darwin', 'linux'].includes(process.platform)) {
@@ -147,6 +158,9 @@ async function syncProfileSettings({ configureRuntimes = false } = {}) {
     await writeSettingsJson(settingsTarget, settings);
   }
   if (appliedRuntimes) await writeSettingsJson(runtimeState, appliedRuntimes);
+  await reconcileExtensions(hatchHome, profile, managedExtensions, (action, id) => {
+    runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, `--${action}-extension`, id]);
+  }).catch(error => console.warn(`Could not synchronize extensions: ${error.message}`));
 }
 
 async function readLanguageCatalog() {
@@ -175,8 +189,9 @@ async function desiredExtensions() {
   const catalog = await readLanguageCatalog();
   const languages = await readEnabledLanguages(catalog);
   return {
-    enabled: [...new Set([...config.enabled, ...languages.flatMap(id => catalog.packs[id].extensions)])],
-    disabled: config.disabled,
+    enabled: [...new Set([...config.enabled.filter(id => !managedExtensions.uninstall.includes(id.toLowerCase())),
+      ...languages.flatMap(id => catalog.packs[id].extensions), ...managedExtensions.install])],
+    disabled: config.disabled.filter(id => !managedExtensions.install.includes(id.toLowerCase())),
     catalog,
     languages,
   };
@@ -197,7 +212,8 @@ async function setup() {
   await mkdir(extensionDir, { recursive: true });
   const config = await desiredExtensions();
   const remote = config.enabled.filter(isRemoteExtensionUrl);
-  const marketplace = config.enabled.filter(value => !isRemoteExtensionUrl(value));
+  const marketplace = config.enabled.filter(value => !isRemoteExtensionUrl(value) &&
+    !managedExtensions.install.includes(value.toLowerCase()));
   let extensionFailures = 0;
   for (const id of marketplace) {
     if (!await trySetupExtension(id, 'install', () => runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', id]))) extensionFailures++;

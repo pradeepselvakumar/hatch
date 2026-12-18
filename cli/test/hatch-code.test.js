@@ -112,6 +112,42 @@ test('startup applies a configured settings file and falls back to its last vali
   }
 });
 
+test('managed extensions reconcile private inventory and preserve unrelated preferences', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'hatch extensions-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const log = join(home, 'calls');
+  const env = { HATCH_HOME: home, HATCH_CODE_BIN: await fakeCode(home), FAKE_CODE_LOG: log };
+  const source = join(home, 'source.json');
+  const target = join(home, 'vscode', 'user-data', 'User', 'settings.json');
+  const inventory = join(home, 'vscode', 'extensions', 'extensions.json');
+  const setPlan = plan => writeFile(source, JSON.stringify({ 'hatch.extensions': plan }));
+  const installed = ids => writeFile(inventory, JSON.stringify(ids.map(id => ({ identifier: { id } }))));
+  assert.equal(run(['setup'], env).status, 0);
+  await writeFile(target, '{"extensions.allowed":{"*":true,"demo.other":false}}');
+  await installed(['demo.old', 'impleta.vcr', 'demo.existing', 'esbenp.prettier-vscode']);
+  await setPlan({ install: ['Demo.New', 'demo.new', 'demo.existing', 'github.copilot'],
+    uninstall: ['demo.old', 'impleta.vcr', 'esbenp.prettier-vscode'], disable: ['demo.blocked', 'impleta.vcr'] });
+  assert.equal(run(['--settings-source', source], env).status, 0);
+  await writeFile(log, '');
+  assert.equal(run([], env).status, 0);
+  const calls = await readFile(log, 'utf8');
+  assert.equal(calls.match(/--install-extension demo.new/g)?.length, 1);
+  assert.match(calls, /--uninstall-extension demo.old/);
+  assert.doesNotMatch(calls, /--(?:un)?install-extension (?:impleta|github|demo.existing|esbenp)/);
+  const settings = JSON.parse(await readFile(target, 'utf8'));
+  assert.equal(Object.hasOwn(settings, 'hatch.extensions'), false);
+  assert.deepEqual(settings['extensions.allowed'], { '*': true, 'demo.other': false, 'demo.blocked': false });
+  await installed(['demo.new', 'demo.existing']);
+  await writeFile(log, '');
+  assert.equal(run([], env).status, 0);
+  assert.doesNotMatch(await readFile(log, 'utf8'), /--(?:un)?install-extension/);
+  await setPlan({ enable: ['demo.blocked'] });
+  assert.equal(run([], env).status, 0);
+  assert.equal(JSON.parse(await readFile(target, 'utf8'))['extensions.allowed']['demo.blocked'], true);
+  await setPlan({ install: ['--force'] });
+  assert.match(run([], env).stderr, /Marketplace/);
+});
+
 test('HTTPS settings refresh uses an ETag and retains validated settings on failure', async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-settings-https-'));
   try {

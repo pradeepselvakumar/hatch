@@ -2,6 +2,11 @@
 
 # Language run and debug validation
 
+2026-12-18: Disposable profile checks exercised hatch.extensions through CLI
+and VCR with simulated extension operations. On each OS, verify Marketplace
+installation, reload, disable/enable, uninstall and Run/F5 in a disposable
+profile. Native checks remain pending.
+
 2026-12-16: Desktop settings refresh with the updated VCR extension needs
 manual verification on Windows, macOS, and Linux.
 

@@ -224,6 +224,35 @@ uses its last valid copy when available and continues launching. Removing a key
 from the source or disabling it leaves previously applied values in the profile,
 where they can be edited again.
 
+### Manage extensions from settings
+
+Add a top-level section to the configured settings source or the bundled
+`vscode-profile/settings.json`. The configured section takes precedence.
+
+```json
+{
+  "hatch.extensions": {
+    "install": ["esbenp.prettier-vscode"],
+    "uninstall": ["example.old-tool"],
+    "disable": ["example.restricted-tool"],
+    "enable": ["example.restored-tool"]
+  }
+}
+```
+
+Use Marketplace IDs from trusted publishers. Anyone who can change the source
+can request installation of executable extensions. Omit unused lists. Avoid
+conflicting actions for one ID. Hatch checks installed extensions during setup
+and CLI launch. Updated VCR builds also check in the background on desktop
+startup. VS Code may request publisher trust or a reload.
+
+Disable and enable set per-ID rules in `extensions.allowed` (VS Code 1.96+).
+Disable keeps the extension installed and blocks installation while restricted.
+Enable permits it again. Manual disablement and administrative policies can
+still apply. Removing an entry leaves its last effect in place. Use an explicit
+opposite action to reverse it. Hatch protects VCR from removal and disabling,
+keeps Copilot restrictions, and skips removal of enabled language dependencies.
+
 ## Language support
 
 Language packs are enabled once per Hatch installation and apply to every
