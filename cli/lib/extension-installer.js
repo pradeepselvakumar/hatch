@@ -1,10 +1,52 @@
 import { createWriteStream } from 'node:fs';
-import { mkdtemp, open, rename, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, open, readFile, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+
+// Before setup, handle only interrupted extractions. A complete manifest
+// requires an actual install failure before we move an unregistered copy.
+export async function preserveOrphans(directory, id, afterFailure) {
+  if (!/^[a-z0-9-]+\.[a-z0-9-]+$/i.test(id)) return [];
+  for (const path of [dirname(directory), directory, join(directory, 'extensions.json')]) {
+    try {
+      if ((await lstat(path)).isSymbolicLink()) return [];
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+  const entries = JSON.parse(await readFile(join(directory, 'extensions.json'), 'utf8'));
+  if (!Array.isArray(entries) || entries.some(entry => typeof entry?.identifier?.id !== 'string'
+    || entry.identifier.id.toLowerCase() === id.toLowerCase())) return [];
+  const prefix = id.toLowerCase() + '-';
+  const saved = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const name = entry.name.toLowerCase();
+    if (!entry.isDirectory() || !name.startsWith(prefix)
+      || !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(name.slice(prefix.length))
+      || entries.some(item => item.relativeLocation?.toLowerCase() === name)) continue;
+    const path = join(directory, entry.name);
+    try {
+      const manifest = JSON.parse(await readFile(join(path, 'package.json'), 'utf8'));
+      if (!afterFailure || `${manifest.publisher}.${manifest.name}`.toLowerCase() !== id.toLowerCase()) continue;
+    } catch (error) {
+      // Interrupted extraction can leave a missing or truncated manifest.
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    }
+    const backup = await mkdtemp(join(dirname(directory), 'extension-backup-'));
+    try {
+      await rename(path, join(backup, entry.name));
+    } catch (error) {
+      await rmdir(backup).catch(() => {});
+      throw error;
+    }
+    saved.push(backup);
+  }
+  return saved;
+}
 
 // Read only the manifest, without extracting archive paths or loading the VSIX.
 // Metadata is optional: VS Code remains responsible for validating the package.

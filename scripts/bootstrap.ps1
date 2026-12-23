@@ -133,6 +133,28 @@ function New-HatchDesktopShortcut([string]$Desktop = [Environment]::GetFolderPat
   Remove-Item -LiteralPath (Join-Path $HatchHome 'launch-hatch-code.ps1') -Force -ErrorAction SilentlyContinue
 }
 
+function Wait-HatchEditor {
+  $profile = Join-Path $HatchHome 'vscode\user-data'
+  $extensions = Join-Path $HatchHome 'vscode\extensions'
+  if (!(Test-Path -LiteralPath $profile) -and !(Test-Path -LiteralPath $extensions)) { return }
+  $paths = [regex]::Escape($profile) + '|' + [regex]::Escape($extensions)
+  $pattern = '(?:^|\s)"?--(?:user-data-dir|extensions-dir)(?:=|\s+)"?(?:' + $paths + ')(?="|\s|$)'
+  while ($true) {
+    try {
+      $running = Get-CimInstance Win32_Process -Filter "Name='Code.exe' OR Name='Code - Insiders.exe'" |
+        Where-Object { $_.CommandLine -match $pattern }
+    } catch {
+      Write-Warning "Could not check running editors. Close $ProductName windows and debug sessions before continuing."
+      if ((Read-Host 'Press Enter when ready, or Q to cancel') -eq 'q') { throw 'Setup cancelled.' }
+      return
+    }
+    if (!$running) { return }
+    Write-Host "Save your work, stop debugging and close all $ProductName windows. Other VS Code windows can stay open."
+    if ((Read-Host 'Press Enter to check again, or Q to cancel') -eq 'q') { throw 'Setup cancelled.' }
+  }
+}
+
+Wait-HatchEditor
 if (-not (Test-Command 'winget')) {
   throw 'Windows Package Manager (winget) is required. Update App Installer from the Microsoft Store, then run this script again.'
 }
@@ -152,6 +174,7 @@ $env:npm_config_prefix = Join-Path $HatchHome 'npm'
 Push-Location $AppHome
 try {
   npm install --global ./cli
+  if ($LASTEXITCODE -ne 0) { throw "$ProductName CLI installation failed." }
   $npmPrefix = (& npm prefix --global).Trim()
   Add-UserPath $npmPrefix
   $hatchCommand = Join-Path $npmPrefix "$CommandName.cmd"

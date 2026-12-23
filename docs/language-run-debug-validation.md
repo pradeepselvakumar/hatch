@@ -2,6 +2,22 @@
 
 # Language run and debug validation
 
+BHCC Code Windows one-line preview — live package download, SHA-256,
+extraction and branding checks passed in Windows PowerShell. The bootstrap
+handoff passed with a stub. Interactive installation, upgrade and editor
+Run/F5 through this entry point remain pending.
+
+Windows x64 recovery passed with the packaged CLI, a disposable profile
+and the actual VS Code Marketplace. With an unregistered C++ directory
+locked by a test process, the initial test reproduced EBUSY and recovered
+after lock release. The final preflight test backed up the incomplete
+directory before invoking VS Code. The registry confirmed Prettier 12.4.0,
+VCR 0.0.13 and C/C++ 1.35.6. The running-editor prompt used simulated
+process listings. No change to editor Run/F5 status.
+
+Startup diagnostics: verify the VCR Hatch Settings output on a desktop
+restart with a configured HTTPS source. Live editor confirmation is pending.
+
 2026-12-18: Disposable profile checks exercised hatch.extensions through CLI
 and VCR with simulated extension operations. On each OS, verify Marketplace
 installation, reload, disable/enable, uninstall and Run/F5 in a disposable

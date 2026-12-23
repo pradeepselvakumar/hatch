@@ -59,11 +59,15 @@ export class SettingsSource {
     return this.configured();
   }
 
-  async read() {
+  async read({ log, timeoutMs = 2000 } = {}) {
     let cached;
+    let stage = 'configuration';
     try {
       const configured = await this.configured();
-      if (!configured) return {};
+      if (!configured) {
+        log?.('Settings source disabled or unconfigured.');
+        return {};
+      }
       const source = normalizeSettingsSource(configured, this.hatchHome);
       const key = createHash('sha256').update(source).digest('hex');
       const cachePath = join(this.cacheDirectory, `${key}.json`);
@@ -71,27 +75,38 @@ export class SettingsSource {
       let content;
       let etag = null;
       if (source.startsWith('https://')) {
+        stage = 'HTTPS request';
+        log?.(`Checking HTTPS source (${timeoutMs} ms timeout).`);
         const response = await fetch(source, {
           headers: cached?.etag ? { 'If-None-Match': cached.etag } : {},
-          redirect: 'error',
-          signal: AbortSignal.timeout(2000),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(timeoutMs),
         });
+        log?.(`HTTP ${response.status}`);
         if (response.status === 304 && cached?.settings) return cached.settings;
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         content = await response.text();
         etag = response.headers.get('etag');
       } else {
+        stage = 'local file';
+        log?.('Reading local settings source.');
         if (!(await stat(source)).isFile()) throw new Error('Source must be a regular file.');
         content = await readFile(source, 'utf8');
       }
+      stage = 'settings validation';
       const settings = parseSettings(content);
       extensionPlan(settings['hatch.extensions']);
       if (etag !== cached?.etag || JSON.stringify(settings) !== JSON.stringify(cached?.settings)) {
+        stage = 'cache write';
         await writeSettingsJson(cachePath, { etag, settings });
+        log?.('Updated settings cache.');
       }
       return settings;
     } catch (error) {
-      console.warn(`Could not refresh the Hatch settings source: ${error.message}`);
+      if (log) {
+        const reason = error.cause?.code || (typeof error.code === 'string' ? error.code : error.name);
+        log(`Failed during ${stage} (${reason}). ${cached?.settings ? 'Using cached settings.' : 'No cached settings available.'}`);
+      } else console.warn(`Could not refresh the Hatch settings source: ${error.message}`);
       return cached?.settings ?? {};
     }
   }

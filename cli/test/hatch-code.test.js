@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { LanguageManager, prependPath, commandWorks } from '../lib/language-manager.js';
@@ -161,9 +162,15 @@ test('HTTPS settings refresh uses an ETag and retains validated settings on fail
     assert.deepEqual(await manager.read(), { 'editor.fontSize': 20 });
     assert.equal(response.mock.calls[1].arguments[1].headers['If-None-Match'], '"first"');
     response.mock.mockImplementation(async () => new Response('<html>'));
-    assert.deepEqual(await manager.read(), { 'editor.fontSize': 20 });
+    const diagnostics = [];
+    const log = message => diagnostics.push(message);
+    assert.deepEqual(await manager.read({ log }), { 'editor.fontSize': 20 });
+    assert.match(diagnostics.at(-1), /settings validation.*Using cached settings/);
+    assert.doesNotMatch(diagnostics.join(' '), /example.test|<html>/);
     await manager.configure('https://example.test/other.json');
-    assert.deepEqual(await manager.read(), {});
+    response.mock.mockImplementation(async () => { throw new DOMException('timeout', 'TimeoutError'); });
+    assert.deepEqual(await manager.read({ log, timeoutMs: 15000 }), {});
+    assert.match(diagnostics.at(-1), /HTTPS request.*TimeoutError.*No cached settings/);
     assert.equal(await manager.configure('--reset'), url);
   } finally {
     await rm(temporary, { recursive: true, force: true });
@@ -372,6 +379,58 @@ test('repeated setup does not force Marketplace extension replacement', async ()
     await rm(temporary, { recursive: true, force: true });
   }
 });
+
+test('Windows setup recovers an unregistered C++ folder after a lock and preserves registered extensions',
+  { skip: process.platform !== 'win32' }, async t => {
+    const home = await mkdtemp(join(tmpdir(), 'Hatch recovery '));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const extensions = join(home, 'vscode', 'extensions');
+    const folder = 'ms-vscode.cpptools-1.35.6-win32-x64';
+    const orphan = join(extensions, folder);
+    const other = join(extensions, 'ms-vscode.cpptools-extra-1.0.0');
+    const registered = join(extensions, 'impleta.vcr-0.0.13');
+    await mkdir(join(orphan, 'bin'), { recursive: true });
+    await writeFile(join(orphan, 'bin', 'saved'), 'original');
+    await mkdir(other);
+    await mkdir(registered);
+    await writeFile(join(extensions, 'extensions.json'), JSON.stringify([{ identifier: { id: 'impleta.vcr' } }]));
+    await mkdir(join(home, 'config'));
+    await writeFile(join(home, 'config', 'languages.json'), '{"enabled":["cpp"]}');
+    const code = await fakeCode(home);
+    await writeFile(code, [
+      '@echo off',
+      'if "%6"=="impleta.vcr" exit /b 1',
+      'if not "%6"=="ms-vscode.cpptools" exit /b 0',
+      'if exist "%LEFTOVER%" (',
+      '  echo Please delete the folder manually and try again 1>&2',
+      '  exit /b 1',
+      ')',
+      'exit /b 0',
+    ].join('\r\n'));
+    const env = { HATCH_HOME: home, HATCH_CODE_BIN: code, LEFTOVER: orphan };
+    const lock = spawn(process.execPath, ['-e', 'console.log("ready"); process.stdin.resume()'], { cwd: orphan });
+    try {
+      await once(lock.stdout, 'data');
+      const locked = run(['setup'], env);
+      assert.equal(locked.status, 0, locked.stderr);
+      assert.match(locked.stdout, /Extensions failed .*ms-vscode.cpptools/);
+      assert.doesNotMatch(locked.stderr, /delete the folder manually|DEP0190/);
+      assert.ok(await stat(orphan));
+    } finally {
+      const closed = once(lock, 'close');
+      lock.stdin.end();
+      await closed;
+    }
+    const repaired = run(['setup'], env);
+    assert.equal(repaired.status, 0, repaired.stderr);
+    assert.match(repaired.stdout, /Extensions recovered .*ms-vscode.cpptools/);
+    assert.match(repaired.stdout, /Extensions failed .*impleta.vcr/);
+    assert.ok(await stat(other));
+    assert.ok(await stat(registered));
+    await assert.rejects(stat(orphan), { code: 'ENOENT' });
+    const backup = (await readdir(join(home, 'vscode'))).find(name => name.startsWith('extension-backup-'));
+    assert.equal(await readFile(join(home, 'vscode', backup, folder, 'bin', 'saved'), 'utf8'), 'original');
+  });
 
 test('setup finishes after Marketplace, removal, and remote extension failures', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-extension-failures-'));
@@ -1359,6 +1418,24 @@ $definition = $ast.Find({ param($item) $item -is [System.Management.Automation.L
 Invoke-Expression $definition.Extent.Text
 $HatchHome = $env:HATCH_TEST_HOME
 $ProductName = 'BHCC Code'
+  $wait = $ast.Find({ param($item) $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq 'Wait-HatchEditor' }, $true)
+  Invoke-Expression $wait.Extent.Text
+  $script:checks = 0
+  $script:prompts = 0
+  function Get-CimInstance {
+    $script:checks++
+    [pscustomobject]@{ CommandLine = 'Code.exe --user-data-dir "' + $HatchHome + '\\vscode\\user-data-other"' }
+    if ($script:checks -eq 1) {
+      [pscustomobject]@{ CommandLine = 'Code.exe --user-data-dir "' + $HatchHome + '\\vscode\\user-data"' }
+    }
+  }
+  function Read-Host {
+    $script:prompts++
+    if ($script:prompts -gt 1) { return 'q' }
+    return ''
+  }
+  Wait-HatchEditor
+  if ($script:checks -ne 2 -or $script:prompts -ne 1) { throw 'Expected only the matching editor to trigger a prompt' }
 $UserCodeBin = Join-Path (Split-Path -Parent $env:HATCH_TEST_CODE_EXE) 'bin'
 $IconRelativePath = $null
 New-HatchDesktopShortcut $env:HATCH_TEST_DESKTOP

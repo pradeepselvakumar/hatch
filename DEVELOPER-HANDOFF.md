@@ -2,6 +2,24 @@
 
 # Developer Handoff: Hatch Code
 
+Windows BHCC Code preview is local only. Run `npm run build:bhcc` after
+changes. In the checkout, `release/bhcc/install.ps1` invokes the generated
+`release/dist/BHCC-Code-install.ps1` containing the ZIP and checksum.
+The template's older download fallback pins a GitHub commit and SHA-256.
+That remote ZIP lacks recovery. Use the generated script for standalone tests.
+Test with `-VerifyOnly` and `node --test cli/test/bhcc-installer.test.js`.
+The bootstrap runs in a child process with the same process-scoped policy
+as bootstrap.cmd. Full interactive setup via this entry point is pending.
+
+Windows bootstrap checks private editor arguments before updating.
+Setup retries failed installs once and backs up versioned, unregistered
+extension folders under `vscode/extension-backup-*`. Missing or truncated
+manifests trigger early recovery. A matching complete manifest requires
+a failed install. Registry entries, directory links and other extensions
+are preserved. Readiness uses the registry when present. The Windows batch
+launcher avoids Node's shell argument deprecation. The VS Code CLI's
+DEP0169 warning is filtered on extension install only.
+
 2026-10-22 missing base extension: added `impleta.vcr` to the managed base
 manifest after confirming the October 14 BHCCCode ZIP omitted it. Rebuilt all
 three BHCCCode target ZIPs locally; no release was published. Existing installs
@@ -298,6 +316,10 @@ uses deferred cleanup for in-use files. Git, VS Code, workspaces, and system
 language runtimes are explicitly preserved.
 
 ## Validation status
+
+VCR startup diagnostics use the optional SettingsSource.read logger and
+15-second background timeout. Manual redirect handling rejects 3xx responses
+except cache validation with 304. Verify desktop results in VCR Hatch Settings.
 
 2026-12-18: The CLI and companion VCR use cli/lib/managed-extensions.js
 for hatch.extensions. Both read private extensions.json inventory. CLI invokes

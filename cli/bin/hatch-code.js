@@ -6,13 +6,14 @@ import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { LanguageManager } from '../lib/language-manager.js';
 import { mergeSettings, parseSettings } from '../lib/profile-settings.js';
 import { applyExtensionRules, extensionPlan, reconcileExtensions } from '../lib/managed-extensions.js';
 import { SettingsSource, writeSettingsJson } from '../lib/settings-source.js';
 import { mergeRuntimeProfileSettings, runtimeProfileSettings } from '../lib/runtime-profile-settings.js';
 import { configureShellPath } from '../lib/shell-path.js';
-import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration, withDownloadedExtensions } from '../lib/extension-installer.js';
+import { downloadExtension, isRemoteExtensionUrl, preserveOrphans, validateExtensionConfiguration, withDownloadedExtensions } from '../lib/extension-installer.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
 
@@ -86,19 +87,34 @@ function resolveWindowsCommand(command, environment) {
   return command;
 }
 
+function spawnCommand(command, args, options) {
+  if (process.platform !== 'win32' || !/\.(cmd|bat)$/i.test(command)) return spawnSync(command, args, options);
+  const path = resolveWindowsCommand(command, options.env || process.env);
+  // Pass a single command line to cmd.exe. Expand quoted arguments via
+  // environment variables so percent signs in paths aren't expanded again.
+  const env = { ...(options.env || process.env) };
+  const line = [path, ...args].map((value, index) => {
+    if (/["\r\n\0]/.test(value)) throw new Error('Invalid character in Windows batch argument.');
+    if (/^[a-zA-Z0-9_.:@/=-]+$/.test(value)) return value;
+    env[`HATCH_ARG_${index}`] = value.replace(/(\\+)$/g, '$1$1');
+    return `"%HATCH_ARG_${index}%"`;
+  }).join(' ');
+  return spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/v:off', '/s', '/c', `"${line}"`],
+    { ...options, env, windowsVerbatimArguments: true });
+}
+
 function runCode(args, environment = process.env) {
   if (windowsCodeUpdateMarker && existsSync(windowsCodeUpdateMarker)) {
     throw new Error('Visual Studio Code is currently being updated. Close all Visual Studio Code windows, wait for the update to finish, then try again.');
   }
-  const useWindowsShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(code);
-  const resolvedCode = useWindowsShell ? resolveWindowsCommand(code, environment) : code;
-  const executable = useWindowsShell ? `"${resolvedCode}"` : resolvedCode;
-  // Node joins shell arguments without quoting them. Keep each path intact
-  // when invoking VS Code's Windows batch wrapper.
-  const commandArgs = useWindowsShell
-    ? args.map(argument => /^[a-zA-Z0-9_.:@/=-]+$/.test(argument) ? argument : `"${argument.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/g, '$1$1')}"`)
-    : args;
-  const result = spawnSync(executable, commandArgs, { stdio: 'inherit', shell: useWindowsShell, env: environment });
+  const installing = args.includes('--install-extension');
+  const result = spawnCommand(code, args, { stdio: installing ? ['inherit', 'inherit', 'pipe'] : 'inherit',
+    encoding: 'utf8', env: environment });
+  if (result.stderr) {
+    // VS Code emits this upstream warning once per Marketplace request.
+    process.stderr.write(result.stderr.replace(/^\(node:\d+\) \[DEP0169\] DeprecationWarning: .*\r?\n(?:\(Use .*--trace-deprecation.*\r?\n)?/gm, '')
+      .replace(/Please delete the folder manually and try again/gi, 'Setup can retry without manual deletion.'));
+  }
   if (result.error) throw new Error(`Could not run '${code}'. Install VS Code and add the code command to PATH, or set HATCH_CODE_BIN.`);
   if (result.status !== 0) {
     const recovery = args.includes('--install-extension')
@@ -114,7 +130,7 @@ function runHatchCode(args, environment = process.env) {
 
 let managedExtensions = extensionPlan();
 
-async function syncProfileSettings({ configureRuntimes = false } = {}) {
+async function syncProfileSettings({ configureRuntimes = false, report } = {}) {
   const defaults = JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8'));
   const managed = await settingsSource.read();
   let source;
@@ -159,8 +175,12 @@ async function syncProfileSettings({ configureRuntimes = false } = {}) {
   }
   if (appliedRuntimes) await writeSettingsJson(runtimeState, appliedRuntimes);
   await reconcileExtensions(hatchHome, profile, managedExtensions, (action, id) => {
+    if (report) return setupExtension(report, action, id);
     runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, `--${action}-extension`, id]);
-  }).catch(error => console.warn(`Could not synchronize extensions: ${error.message}`));
+  }).catch(error => {
+    report?.failed.push('settings synchronization');
+    console.warn(`Could not synchronize extensions: ${error.message}`);
+  });
 }
 
 async function readLanguageCatalog() {
@@ -196,35 +216,72 @@ async function desiredExtensions() {
     languages,
   };
 }
-async function trySetupExtension(source, action, operation) {
-  try {
-    await operation();
-    return true;
-  } catch (error) {
-    console.warn(`Could not ${action} extension '${source}': ${error.message}`);
-    console.warn(`Continuing ${productName} setup. Some extension features may be unavailable. Run ${commandName} setup to retry.`);
-    return false;
+async function prepareWindowsInstall(id, afterFailure) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const backups = await preserveOrphans(extensionDir, id, afterFailure);
+      for (const backup of backups) console.log(`Saved incomplete extension in ${backup}`);
+      return backups.length > 0;
+    } catch (cause) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(cause.code)) {
+        console.warn(`Could not move incomplete extension: ${cause.message}`);
+        return false;
+      }
+      if (attempt || !process.stdin.isTTY || !process.stdout.isTTY) {
+        throw new Error(`The folder is locked. Close ${productName} and stop debugging. If needed, restart Windows before running setup again.`);
+      }
+      const prompt = createInterface({ input: process.stdin, output: process.stdout });
+      try { await prompt.question(`Close ${productName} and stop debugging. Press Enter to retry ${id}. `); }
+      finally { prompt.close(); }
+    }
   }
 }
 
-async function setup() {
-  await syncProfileSettings({ configureRuntimes: true });
+async function setupExtension(report, action, id) {
+  const install = action === 'install';
+  const remote = isRemoteExtensionUrl(id);
+  const execute = () => remote ? installRemoteExtension(id) :
+    runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, `--${action}-extension`, id]);
+  const label = `${action} ${id}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const repaired = install && !remote && process.platform === 'win32' &&
+        await prepareWindowsInstall(id, attempt > 0);
+      await execute();
+      report[attempt || repaired ? 'recovered' : 'completed'].push(label);
+      return;
+    } catch (error) {
+      if (attempt || !install) {
+        console.warn(`Could not ${action} extension '${id}': ${error.message}`);
+        report.failed.push(label);
+        return;
+      }
+      console.warn(`Retrying ${id} automatically...`);
+      // Give exiting debug processes time to release their file handles.
+      if (process.platform === 'win32') await delay(750);
+    }
+  }
+}
+
+async function setup(removed = []) {
+  const report = { completed: [], recovered: [], failed: [] };
   await mkdir(extensionDir, { recursive: true });
+  await syncProfileSettings({ configureRuntimes: true, report });
   const config = await desiredExtensions();
   const remote = config.enabled.filter(isRemoteExtensionUrl);
   const marketplace = config.enabled.filter(value => !isRemoteExtensionUrl(value) &&
     !managedExtensions.install.includes(value.toLowerCase()));
-  let extensionFailures = 0;
-  for (const id of marketplace) {
-    if (!await trySetupExtension(id, 'install', () => runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--install-extension', id]))) extensionFailures++;
+  for (const id of marketplace) await setupExtension(report, 'install', id);
+  for (const id of config.disabled) await setupExtension(report, 'uninstall', id);
+  for (const url of remote) await setupExtension(report, 'install', url);
+  for (const id of [...new Set(removed)].reverse()) {
+    if (!config.enabled.includes(id)) await setupExtension(report, 'uninstall', id);
   }
-  for (const id of config.disabled) {
-    if (!await trySetupExtension(id, 'uninstall', () => runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', id]))) extensionFailures++;
+  console.log(`${productName} ${report.failed.length ? 'setup completed with extension warnings' : 'is ready'} at ${codeData}`);
+  for (const [key, values] of Object.entries(report)) {
+    if (values.length) console.log(`Extensions ${key} (${values.length}): ${values.join(', ')}`);
   }
-  for (const url of remote) {
-    if (!await trySetupExtension(url, 'install', () => installRemoteExtension(url))) extensionFailures++;
-  }
-  console.log(`${productName} ${extensionFailures ? 'setup completed with extension warnings' : 'is ready'} at ${codeData}`);
+  if (report.failed.length) console.warn(`Some extension features may be unavailable. Run ${commandName} setup to retry.`);
   console.log(`Enabled languages: ${config.languages.join(', ') || 'none'}`);
 }
 
@@ -239,7 +296,7 @@ async function openFolder(folderArgument, args = []) {
 }
 
 function commandWorks(command) {
-  const result = spawnSync(command, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(command) });
+  const result = spawnCommand(command, ['--version'], { encoding: 'utf8' });
   return !result.error && result.status === 0;
 }
 
@@ -318,15 +375,10 @@ async function configureLanguages(selection) {
   }
 
   await writeEnabledLanguages(selected);
-  await setup();
-
-  const stillNeeded = new Set((await desiredExtensions()).enabled);
   const removedExtensions = previous
     .filter(id => !selected.includes(id))
     .flatMap(id => catalog.packs[id].extensions);
-  for (const extension of [...new Set(removedExtensions)].reverse()) {
-    if (!stillNeeded.has(extension)) await trySetupExtension(extension, 'uninstall', () => runCode(['--user-data-dir', userDataDir, '--extensions-dir', extensionDir, '--uninstall-extension', extension]));
-  }
+  await setup(removedExtensions);
 
   const installed = await installedExtensionIds();
   for (const id of selected) {
@@ -348,13 +400,20 @@ function readinessSummary(status) {
 
 async function installedExtensionIds() {
   if (!existsSync(extensionDir)) return [];
+  const registry = join(extensionDir, 'extensions.json');
+  if (existsSync(registry)) {
+    const entries = JSON.parse(await readFile(registry, 'utf8'));
+    return entries.filter(entry => !entry.relativeLocation || existsSync(join(extensionDir, entry.relativeLocation, 'package.json')))
+      .map(entry => entry.identifier.id.toLowerCase());
+  }
   const entries = await readdir(extensionDir, { withFileTypes: true });
   return entries.filter(entry => entry.isDirectory()).map(entry => entry.name.toLowerCase());
 }
 
 function hasExtension(installed, id) {
   const normalized = id.toLowerCase();
-  return installed.some(name => name === normalized || name.startsWith(`${normalized}-`));
+  return installed.some(name => name === normalized ||
+    (name.startsWith(`${normalized}-`) && /^\d+\./.test(name.slice(normalized.length + 1))));
 }
 
 async function completeCapabilityStatus(id, pack, installed = undefined) {
@@ -475,7 +534,7 @@ async function uninstall() {
   const npmArguments = privateRuntime || installedApplication
     ? ['uninstall', '--global', '--prefix', join(hatchHome, 'npm'), '@hatch/code']
     : ['uninstall', '--global', '@hatch/code'];
-  const result = spawnSync(npm, npmArguments, { stdio: 'inherit', shell: process.platform === 'win32' });
+  const result = spawnCommand(npm, npmArguments, { stdio: 'inherit' });
   if (result.error || result.status !== 0) throw new Error(`${productName} profile was not removed because its CLI could not be removed.`);
 
   await removeDesktopShortcuts({ productName });

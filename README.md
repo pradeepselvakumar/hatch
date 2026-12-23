@@ -21,6 +21,24 @@ toolchains managed under the user's Hatch installation.
 
 ## Installation
 
+### BHCC Code on Windows (local preview)
+
+From the Hatch repository root, build the Windows preview with
+`npm run build:bhcc`. Run the local installer in PowerShell.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\release\bhcc\install.ps1
+```
+
+Append `-VerifyOnly` to verify and inspect the package without installing.
+The preview uses the standalone `release/dist/BHCC-Code-install.ps1`,
+which includes the locally built ZIP and its SHA-256 digest. The installer
+asks before setup. It stops if the installed app belongs to another edition.
+The execution policy option applies only to the launched process. After
+setup, open a new terminal and run `bhcc-code.cmd doctor`.
+
+### Manual installation
+
 The student release contains one launcher for its target operating system:
 
 - Windows: `Install Hatch Code.cmd`
@@ -65,14 +83,17 @@ administrator password. Existing Homebrew installations in the standard Apple
 Silicon or Intel location are reused even when absent from PATH. Uninstalling
 Hatch leaves Homebrew installed.
 
-Setup installs Marketplace extensions without forcing updates to existing
-installations. Extension installation or removal failures are displayed as
-warnings; setup attempts the remaining extensions and finishes installing Hatch,
-including its desktop shortcut. Some language features may be unavailable until
-the failed extensions are installed. Run `hatch-code setup` to retry.
-If installation reports a locked extension folder, close all
-Hatch Code windows and debug sessions and retry the installer. If the lock
-persists on Windows, restart Windows and retry before opening the editor.
+Windows setup asks you to save your work and close matching editor windows
+before updating. Setup retries failed extension installs once and reports
+completed, recovered and failed operations. It keeps going after a failure
+so you can use the remaining features.
+
+If an interrupted Windows Marketplace installation leaves an unregistered
+extension folder, setup can move it to a backup under `HATCH_HOME/vscode`
+before retrying. You don't need to delete files. If a lock persists, close
+the editor and stop debugging, then run `bhcc-code.cmd setup` for BHCC Code
+or `hatch-code.cmd setup` for Hatch Code. If necessary, restart Windows
+and run setup before reopening the editor.
 
 Release builders can brand the installed command and desktop shortcut without
 editing source files. Run release commands from the repository root (the folder
@@ -225,6 +246,10 @@ from the source or disabling it leaves previously applied values in the profile,
 where they can be edited again.
 
 ### Manage extensions from settings
+
+For desktop refresh diagnostics, open **View > Output** and select
+**VCR Hatch Settings** in an updated VCR build. Background checks allow
+15 seconds for HTTPS. CLI launches allow two seconds.
 
 Add a top-level section to the configured settings source or the bundled
 `vscode-profile/settings.json`. The configured section takes precedence.
