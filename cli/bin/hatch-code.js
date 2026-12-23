@@ -15,7 +15,7 @@ import { mergeRuntimeProfileSettings, runtimeProfileSettings } from '../lib/runt
 import { configureShellPath } from '../lib/shell-path.js';
 import { downloadExtension, isRemoteExtensionUrl, preserveOrphans, validateExtensionConfiguration, withDownloadedExtensions } from '../lib/extension-installer.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
-import { prepareMacUninstall, removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
+import { prepareMacUninstall, removeDesktopShortcutsAndLogs, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -150,6 +150,7 @@ async function syncProfileSettings({ configureRuntimes = false, report } = {}) {
   try {
     managedExtensions = extensionPlan(managed['hatch.extensions'] ?? defaults['hatch.extensions']);
   } catch (error) {
+    report?.failed.push('extension configuration');
     console.warn(error.message);
     managedExtensions = extensionPlan();
   }
@@ -283,6 +284,7 @@ async function setup(removed = []) {
   }
   if (report.failed.length) console.warn(`Some extension features may be unavailable. Run ${commandName} setup to retry.`);
   console.log(`Enabled languages: ${config.languages.join(', ') || 'none'}`);
+  return report;
 }
 
 async function openFolder(folderArgument, args = []) {
@@ -388,16 +390,20 @@ async function configureLanguages(selection) {
   const removedExtensions = previous
     .filter(id => !selected.includes(id))
     .flatMap(id => catalog.packs[id].extensions);
-  await setup(removedExtensions);
+  const report = await setup(removedExtensions);
+  let needsSupport = report.failed.length > 0;
 
   const installed = await installedExtensionIds();
   for (const id of selected) {
     const status = await completeCapabilityStatus(id, catalog.packs[id], installed);
     for (const [capability, missing] of Object.entries(status.missing)) {
+      if (missing.length) needsSupport = true;
       if (missing.length > 0) console.warn(`${catalog.packs[id].name} ${capability} support is missing ${missing.map(group => Array.isArray(group) ? group.join(' or ') : group).join(', ')}.`);
     }
   }
   console.log(`Language support configured: ${selected.map(id => catalog.packs[id].name).join(', ') || 'none'}`);
+  // Only bootstraps opt in to a distinct, nonfatal partial setup result.
+  if (needsSupport && process.env.HATCH_INSTALL_REPORT === '1') process.exitCode = 2;
 }
 
 function readinessSummary(status) {
@@ -552,7 +558,7 @@ async function uninstall() {
     if (result.error || result.status !== 0) throw new Error(`${productName} profile was not removed because its CLI could not be removed.`);
   }
 
-  await removeDesktopShortcuts({ productName });
+  await removeDesktopShortcutsAndLogs({ productName });
   if (process.platform === 'win32') {
     removeWindowsUserPath(join(hatchHome, 'runtime', 'node'));
     removeWindowsUserPath(join(hatchHome, 'npm'));

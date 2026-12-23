@@ -2,9 +2,15 @@
 
 # Language run and debug validation
 
+Native uninstall check pending on each platform. Confirm the edition's
+timestamped logs disappear from the Desktop and home folder while logs
+for other editions remain.
+
 Installer logging — native interactive checks pending. On each OS confirm
 the language selection prompt appears before typing, then check that a
 failed setup prints the log path and the Desktop log includes the error.
+Check that clean and cancelled runs discard their own logs, and that
+unresolved extension failures retain a log while shortcut creation finishes.
 Check that the log name starts with the edition's archive prefix followed by
 `-Install-`, including for failures before extraction.
 On Windows also check the extension retry prompt. A Windows PowerShell

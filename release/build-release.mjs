@@ -80,8 +80,9 @@ Choose the archive for your operating system, download it, and extract the entir
 archive before running the installer. Setup requires internet access and
 installs the editor extensions configured by the release maintainer.
 
-If you see errors, email your instructor the latest ${productFileName}-Install-*.log file
-from your Desktop. Setup prints the full path if it saves the file elsewhere.
+Setup removes its log after a clean installation or cancellation.
+If setup reports a problem and shows a log path, email your instructor
+the ${productFileName}-Install-*.log file at that location (usually your Desktop).
 Review the log for private information before attaching it.
 
 ## Windows

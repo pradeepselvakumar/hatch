@@ -6,6 +6,8 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 product=@PRODUCT@
 command_name=@COMMAND@
 # INSTALL_LOG_FUNCTIONS
+install_log_file=''
+install_issues=0
 if [[ $# == 0 ]]; then start_install_log @PREFIX@; fi
 case "$(uname -s)" in
   Darwin) platform=macOS; file=@macOS_FILE@; url=@macOS_URL@; expected=@macOS_SHA@ ;;
@@ -44,8 +46,9 @@ fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/hatch-install.XXXXXXXX")
 cleanup() {
   local status=$?
+  if [[ -s "$work/issues" ]]; then install_issues=1; fi
   rm -rf -- "$work"
-  if ! "$verify" && [[ -n "${HATCH_INSTALL_LOG:-}" ]]; then finish_install_log "$status"; fi
+  if [[ -n "$install_log_file" ]]; then finish_install_log "$status"; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -73,4 +76,6 @@ if "$verify"; then
   printf 'Verified %s for %s. No installation performed.\n' "$product" "$platform"
   exit 0
 fi
-/bin/bash "$payload/scripts/bootstrap.sh"
+# The child reports partial setup on a separate descriptor so normal output
+# stays interactive and a genuine bootstrap failure retains its exit status.
+/bin/bash "$payload/scripts/bootstrap.sh" --report-issues 5>"$work/issues"

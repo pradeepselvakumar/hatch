@@ -5,7 +5,8 @@
 set -euo pipefail
 
 repository_root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-if [[ -z "${HATCH_INSTALL_LOG:-}" ]]; then
+install_issues=0
+if [[ "${1:-}" != --report-issues ]]; then
   source "$repository_root/scripts/install-log.sh"
   start_install_log 'Hatch-Code'
 fi
@@ -317,7 +318,14 @@ esac
 install_hatch_application
 cd "$app_home"
 "$node_bin/npm" install --global --prefix "$npm_prefix" ./cli
-"$npm_prefix/bin/$command_name" configure-languages
+if HATCH_INSTALL_REPORT=1 "$npm_prefix/bin/$command_name" configure-languages; then
+  :
+else
+  status=$?
+  if [[ "$status" != 2 ]]; then exit "$status"; fi
+  install_issues=1
+  if [[ "${1:-}" == --report-issues ]]; then echo partial >&5; fi
+fi
 create_desktop_shortcut
 "$node_bin/node" "$app_home/cli/lib/shell-path.js" "$hatch_home"
 

@@ -13,9 +13,8 @@ start_install_log() {
     file="$dir/$1-Install-$(date +%Y%m%d-%H%M%S)-$$.log"
     if (umask 077; set -C; : > "$file") 2>/dev/null; then
       [[ -t 1 ]] && export HATCH_INSTALL_TERMINAL=1
-      export HATCH_INSTALL_LOG="$file"
+      install_log_file="$file"
       exec > >(tee -a "$file") 2> >(tee -a "$file" >&2)
-      echo "Installation log: $file"
       trap 'finish_install_log "$?"' EXIT
       return
     fi
@@ -24,8 +23,12 @@ start_install_log() {
 }
 
 finish_install_log() {
+  if [[ ( "$1" == 0 || "$1" == 130 ) && "${install_issues:-0}" == 0 ]]; then
+    rm -f -- "$install_log_file" || echo "Could not remove temporary installation log: $install_log_file" >&2
+    return
+  fi
   if [[ "$1" != 0 ]]; then echo "Installer exit code: $1"; fi
-  echo "If you encounter any errors, email the installation log to your instructor."
+  echo "Please email the installation log to your instructor."
   echo "Review the log for private information before attaching it."
-  echo "$HATCH_INSTALL_LOG"
+  echo "$install_log_file"
 }

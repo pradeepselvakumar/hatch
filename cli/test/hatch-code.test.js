@@ -15,7 +15,7 @@ import { SettingsSource } from '../lib/settings-source.js';
 import { runtimeProfileSettings } from '../lib/runtime-profile-settings.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
-import { hatchOwnedPaths, prepareMacUninstall, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
+import { hatchOwnedPaths, prepareMacUninstall, removeDesktopShortcutsAndLogs, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 test('GCC readiness rejects old compilers and probes the numeric GCC version', () => {
@@ -500,11 +500,11 @@ test('setup finishes after Marketplace, removal, and remote extension failures',
     await writeFile(code, contents.replace(process.platform === 'win32' ? 'exit /b 0' : 'exit 0', process.platform === 'win32' ? 'echo Simulated extension failure\r\nexit /b 7' : 'echo Simulated extension failure >&2\nexit 7'));
     const home = join(temporary, 'home');
     const log = join(temporary, 'code.log');
-    for (const args of [['setup'], ['configure-languages', 'none']]) {
+    for (const [args, installer] of [[['setup'], false], [['configure-languages', 'none'], false], [['configure-languages', 'none'], true]]) {
       const result = spawnSync(process.execPath, [join(app, 'cli', 'bin', 'hatch-code.js'), ...args], {
-        encoding: 'utf8', env: { ...process.env, HATCH_HOME: home, HATCH_CODE_BIN: code, FAKE_CODE_LOG: log },
+        encoding: 'utf8', env: { ...process.env, HATCH_HOME: home, HATCH_CODE_BIN: code, FAKE_CODE_LOG: log, HATCH_INSTALL_REPORT: installer ? '1' : '0' },
       });
-      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.status, installer ? 2 : 0, result.stderr);
       assert.match(result.stdout + result.stderr, /Simulated extension failure/);
       for (const source of ['test.first', 'test.second', 'test.disabled', 'missing.vsix', 'last.vsix']) assert.ok(result.stderr.includes(source), result.stderr);
       assert.match(result.stdout, /setup completed with extension warnings/);
@@ -596,11 +596,37 @@ test('removes desktop shortcuts from default and redirected desktops', async () 
       await mkdir(dirname(shortcut), { recursive: true });
       await writeFile(shortcut, 'shortcut');
     }
-    await removeDesktopShortcuts({ platform: 'win32', homeDirectory: home, resolvedDesktop: redirectedDesktop });
+    await removeDesktopShortcutsAndLogs({ platform: 'win32', homeDirectory: home, resolvedDesktop: redirectedDesktop });
     for (const shortcut of shortcuts) await assert.rejects(stat(shortcut), { code: 'ENOENT' });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
+});
+
+test('uninstall removes only this edition’s timestamped installer logs', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'bhcc-log-cleanup-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const desktop = join(home, 'Desktop');
+  const redirected = join(home, 'redirected desktop');
+  await mkdir(desktop);
+  await mkdir(redirected);
+  const windows = 'BHCC-Code-Install-20261223-125029-708-24480.log';
+  const unix = 'BHCC-Code-Install-20261223-125029-24480.log';
+  const owned = [join(desktop, windows), join(desktop, unix), join(redirected, windows), join(home, unix)];
+  const preserved = [
+    join(desktop, windows.replace('BHCC-Code', 'Hatch-Code')),
+    join(home, unix.replace('BHCC-Code', 'Hatch')),
+    join(home, 'BHCC-Code-Install-notes.log'),
+    join(redirected, unix + '.bak'),
+  ];
+  for (const file of [...owned, ...preserved]) await writeFile(file, 'test');
+  await mkdir(join(home, windows));
+  const options = { homeDirectory: home, resolvedDesktop: redirected, productName: 'BHCC Code' };
+  await removeDesktopShortcutsAndLogs(options);
+  await removeDesktopShortcutsAndLogs(options);
+  for (const file of owned) await assert.rejects(stat(file), { code: 'ENOENT' });
+  for (const file of preserved) assert.equal(await readFile(file, 'utf8'), 'test');
+  assert.ok((await stat(join(home, windows))).isDirectory());
 });
 
 test('removes branded desktop shortcuts including a macOS app bundle', async () => {
@@ -611,7 +637,7 @@ test('removes branded desktop shortcuts including a macOS app bundle', async () 
     const shortcut = join(desktop, 'Campus Code.app');
     await mkdir(join(shortcut, 'Contents'), { recursive: true });
     await writeFile(join(shortcut, 'Contents', 'Info.plist'), 'owned');
-    await removeDesktopShortcuts({ platform: 'darwin', homeDirectory: home, resolvedDesktop: desktop, productName: 'Campus Code' });
+    await removeDesktopShortcutsAndLogs({ platform: 'darwin', homeDirectory: home, resolvedDesktop: desktop, productName: 'Campus Code' });
     await assert.rejects(stat(shortcut), { code: 'ENOENT' });
   } finally {
     await rm(temporary, { recursive: true, force: true });

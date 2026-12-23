@@ -2,8 +2,12 @@
 
 # Developer Handoff: Hatch Code
 
+Uninstall removes timestamped regular log files matching the current release
+prefix in the default and resolved Desktop directories and home folder.
+Legacy Hatch-Install logs lack edition information and are preserved.
+
 Successful Windows, macOS and Linux bootstraps direct students to the
-branded desktop shortcut. The log footer gives instructor email guidance.
+branded desktop shortcut. Only retained logs get instructor email guidance.
 The standalone installers no longer suggest running doctor after setup.
 
 Installer logs use the release filename prefix (e.g. BHCC-Code-Install-*.log)
@@ -13,6 +17,11 @@ the download script and include it for manual setup. Windows uses a setup
 transcript and a separate error log for failures before bootstrap. Verify-only
 does not start logging. HATCH_INSTALL_TERMINAL preserves interactive CLI
 prompts with logged output and still requires TTY input.
+Clean runs and cancellations discard only the current log. During
+configure-languages, HATCH_INSTALL_REPORT=1 requests exit 2 for unresolved
+extension errors or missing language capabilities. Both bootstraps continue
+setup and retain the log in that case. The Unix downloader receives this
+status via descriptor 5. Ordinary CLI exit codes are unchanged.
 The Windows bootstrap uses the powershell value to mark prompt lines
 for Write-Host -NoNewline. It displays the VS Code install heading once
 per configuration while retaining per-extension output and retries.

@@ -9,13 +9,13 @@ param()
 $ErrorActionPreference = 'Stop'
 $logPrefix = 'Hatch-Code'
 $installLog = $null
+$installIssues = @{ KeepLog = $false }
 foreach ($folder in @([Environment]::GetFolderPath('DesktopDirectory'), $HOME)) {
   if (!$folder) { continue }
   try {
     $file = Join-Path $folder ($logPrefix + ("-Install-{0:yyyyMMdd-HHmmss-fff}-$PID.log" -f (Get-Date)))
     Start-Transcript -LiteralPath $file -NoClobber | Out-Null
     $installLog = $file
-    Write-Host "Installation log: $file"
     break
   } catch { continue }
 }
@@ -38,7 +38,9 @@ function Invoke-InstallerTool($tool, [string[]]$arguments, [switch]$LanguageSetu
       Write-Host $line
     }
   }
-  if ($LASTEXITCODE -ne 0) { throw "$tool failed with exit code $LASTEXITCODE." }
+  if ($LanguageSetup -and $LASTEXITCODE -eq 2) {
+    $installIssues.KeepLog = $true
+  } elseif ($LASTEXITCODE -ne 0) { throw "$tool failed with exit code $LASTEXITCODE." }
 }
 
 try {
@@ -213,8 +215,9 @@ try {
   $hatchCommand = Join-Path $npmPrefix "$CommandName.cmd"
   if (-not (Test-Path -LiteralPath $hatchCommand)) { throw "$ProductName was installed but its launcher was not found at $hatchCommand." }
   $env:HATCH_INSTALL_TERMINAL = 'powershell'
+  $env:HATCH_INSTALL_REPORT = '1'
   try { Invoke-InstallerTool $hatchCommand @('configure-languages') -LanguageSetup }
-  finally { Remove-Item Env:HATCH_INSTALL_TERMINAL -ErrorAction SilentlyContinue }
+  finally { Remove-Item Env:HATCH_INSTALL_TERMINAL, Env:HATCH_INSTALL_REPORT -ErrorAction SilentlyContinue }
   New-HatchDesktopShortcut
 } finally {
   Pop-Location
@@ -223,13 +226,20 @@ try {
 Write-Host 'Installation complete!'
 Write-Host "Double-click the $ProductName shortcut on your Desktop to get started."
 } catch {
+  if ($_.Exception.Message -eq 'Setup cancelled.') { throw }
+  $installIssues.KeepLog = $true
   Write-Host "Installation failed. $($_.Exception.Message)"
   throw
 } finally {
   if ($installLog) {
     Stop-Transcript -ErrorAction SilentlyContinue | Out-Null
-    Write-Host "If you encounter any errors, email the installation log to your instructor."
-    Write-Host "Review the log for private information before attaching it."
-    Write-Host $installLog
+    if ($installIssues.KeepLog) {
+      Write-Host "Please email the installation log to your instructor."
+      Write-Host "Review the log for private information before attaching it."
+      Write-Host $installLog
+    } else {
+      try { Remove-Item -LiteralPath $installLog }
+      catch { Write-Warning "Could not remove temporary installation log: $installLog" }
+    }
   }
 }

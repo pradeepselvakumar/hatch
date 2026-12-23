@@ -1,4 +1,4 @@
-import { rm, rmdir } from 'node:fs/promises';
+import { readdir, rm, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -38,7 +38,24 @@ function desktopLookup(platform) {
   return ['xdg-user-dir', ['DESKTOP']];
 }
 
-export async function removeDesktopShortcuts({
+async function removeInstallLogs(directory, productName) {
+  const prefix = productName.replace(/\s+/g, '-') + '-Install-';
+  // Windows includes milliseconds before the process ID. Unix omits them.
+  const suffix = /^\d{8}-\d{6}-(?:\d{3}-)?\d+\.log$/;
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.startsWith(prefix) || !suffix.test(entry.name.slice(prefix.length))) continue;
+      try { await rm(join(directory, entry.name), { force: true }); }
+      catch (error) { console.warn(`Could not remove ${entry.name}: ${error.message}`); }
+    }
+  } catch (error) {
+    // A locked log or denied Desktop access must not strand an uninstall.
+    if (error.code !== 'ENOENT') console.warn(`Could not finish removing ${productName} installation logs in ${directory}: ${error.message}`);
+  }
+}
+
+export async function removeDesktopShortcutsAndLogs({
   platform = process.platform,
   homeDirectory = homedir(),
   resolvedDesktop,
@@ -46,15 +63,18 @@ export async function removeDesktopShortcuts({
 } = {}) {
   const suffixes = platform === 'win32' ? ['.lnk'] : platform === 'darwin' ? ['.command', '.app'] : ['.desktop'];
   const names = suffixes.map(suffix => `${productName}${suffix}`);
-  const candidates = names.map(name => join(homeDirectory, 'Desktop', name));
+  const desktops = new Set([join(homeDirectory, 'Desktop')]);
   let desktop = resolvedDesktop;
   if (desktop === undefined) {
     const lookup = desktopLookup(platform);
     const result = spawnSync(lookup[0], lookup[1], { encoding: 'utf8', windowsHide: true });
     if (!result.error && result.status === 0) desktop = result.stdout.trim();
   }
-  if (desktop) candidates.push(...names.map(name => join(desktop, name)));
-  for (const shortcut of new Set(candidates)) await rm(shortcut, { recursive: true, force: true });
+  if (desktop) desktops.add(desktop);
+  for (const directory of desktops) {
+    for (const name of names) await rm(join(directory, name), { recursive: true, force: true });
+  }
+  for (const directory of new Set([...desktops, homeDirectory])) await removeInstallLogs(directory, productName);
 }
 
 export function removeWindowsUserPath(entry) {

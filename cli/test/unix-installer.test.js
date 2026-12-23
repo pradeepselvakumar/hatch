@@ -26,7 +26,7 @@ test('Unix installer selects and verifies the archive, preserves stdin and clean
     await writeFile(join(root, name), '{}');
   }
   for (const os of ['macOS', 'Linux']) {
-    await writeFile(join(root, 'scripts/bootstrap.sh'), `read -r choice\necho "BOOT ${os} $choice"\nexit "$STUB_EXIT"\n`);
+    await writeFile(join(root, 'scripts/bootstrap.sh'), `read -r choice\necho "BOOT ${os} $choice"\nif [[ $MODE == partial ]]; then echo partial >&5; fi\nexit "$STUB_EXIT"\n`);
     await createTarball(root, files.map(name => join(root, name)), new Set(['scripts/bootstrap.sh']),
       join(root, 'Demo-' + os + '.tar.gz'));
   }
@@ -59,21 +59,25 @@ test('Unix installer selects and verifies the archive, preserves stdin and clean
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.ok(result.stdout.includes('BOOT ' + platform + ' all'), result.stdout);
     assert.doesNotMatch(result.stdout, /demo doctor/);
-    assert.match(result.stdout, /email the installation log to your instructor/);
+    assert.doesNotMatch(result.stdout, /email the installation log to your instructor/);
     assert.ok(result.stdout.includes("Student's $HOME"));
     const verify = run(os, '', '', ['--verify-only']);
     assert.equal(verify.status, 0, verify.stderr);
     assert.doesNotMatch(verify.stdout, /BOOT/);
   }
+  assert.match(run('Linux', '', 'n\n').stdout, /Cancelled/);
+  assert.deepEqual(await readdir(join(root, 'Desktop')), []);
+  const partial = run('Darwin', 'partial');
+  assert.equal(partial.status, 0);
+  assert.match(partial.stdout, /email the installation log to your instructor/);
   assert.match(run('Linux', 'broken').stderr, /Could not download/);
   assert.match(run('Linux', 'corrupt').stderr, /SHA-256 verification failed/);
   assert.match(run('Other').stderr, /requires macOS or Linux/);
-  assert.match(run('Linux', '', 'n\n').stdout, /Cancelled/);
   const failure = run('Linux', 'fail');
   assert.equal(failure.status, 7);
   assert.match(failure.stdout, /email the installation log to your instructor/);
   const logs = await readdir(join(root, 'Desktop'));
-  assert.equal(logs.length, 7);
+  assert.equal(logs.length, 5);
   for (const file of logs) assert.match(file, /^Demo-Install-.*\.log$/);
   const contents = await Promise.all(logs.map(file => readFile(join(root, 'Desktop', file), 'utf8')));
   assert.ok(contents.some(log => log.includes('BOOT Linux all') && log.includes('Installer exit code: 7')));

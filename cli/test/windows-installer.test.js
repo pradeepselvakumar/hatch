@@ -35,12 +35,21 @@ test('Windows installer verifies before bootstrap and protects other editions',
         if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'SHA-256')) { throw 'Missing failure log' }
         $bootstrap = Get-Content -Raw (Join-Path (Split-Path $env:INSTALLER) '../scripts/bootstrap.ps1')
         $bootstrap = $bootstrap.Replace('[Environment]::GetFolderPath(''DesktopDirectory''), $HOME', '$PWD.Path')
-        $bootstrap = $bootstrap.Substring(0, $bootstrap.IndexOf('$RepositoryRoot =')) +
+        $head = $bootstrap.Substring(0, $bootstrap.IndexOf('$RepositoryRoot ='))
+        $tail = $bootstrap.Substring($bootstrap.LastIndexOf("} catch {"))
+        $bootstrap = $head +
           'Invoke-InstallerTool cmd.exe @("/d", "/c", "echo [HATCH_PROMPT]Selection [1]: & echo answer& echo Installing extensions...& echo First installed& echo Installing extensions...& echo Second installed& echo simulated error 1>&2 & exit /b 7") -LanguageSetup' +
-          $bootstrap.Substring($bootstrap.LastIndexOf("} catch {"))
+          $tail
         try { & ([scriptblock]::Create($bootstrap)) } catch { if ($_.Exception.Message -notmatch 'exit code 7') { throw } }
         if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'simulated error')) { throw 'Missing native stderr' }
         if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'exit code 7')) { throw 'Missing bootstrap failure' }
+        $before = @(Get-ChildItem -Filter 'Hatch-Code-Install-*.log').Count
+        & ([scriptblock]::Create($head + 'Write-Host "Clean setup"' + $tail))
+        try { & ([scriptblock]::Create($head + 'throw "Setup cancelled."' + $tail)) }
+        catch { if ($_.Exception.Message -ne 'Setup cancelled.') { throw } }
+        if (@(Get-ChildItem -Filter 'Hatch-Code-Install-*.log').Count -ne $before) { throw 'Clean or cancelled setup kept a log' }
+        & ([scriptblock]::Create($head + 'Invoke-InstallerTool cmd.exe @("/c", "echo partial setup & exit /b 2") -LanguageSetup' + $tail))
+        if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'partial setup')) { throw 'Missing partial setup log' }
         $installer = [scriptblock]::Create($source.Replace('@ZIP_SHA256@', $digest))
         $answer = 'n'
         & $installer

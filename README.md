@@ -24,8 +24,10 @@ toolchains managed under the user's Hatch installation.
 
 ## Installation
 
-**If you see errors during setup, email the latest installation log to
-your instructor.** The filename matches your edition, such as
+Setup deletes the current log after a clean installation or cancellation.
+If installation fails or extension or language problems remain, setup keeps
+the log and shows its location. **Email that log to your instructor.**
+The filename matches your edition, such as
 `Hatch-Code-Install-*.log` or `BHCC-Code-Install-*.log`.
 Look on your Desktop or use the full path shown
 in the installer. If the Desktop is unavailable, check your home folder.
@@ -459,7 +461,9 @@ hatch-code uninstall
 
 Uninstall removes Hatch's private profile, managed toolchains, language
 selection, desktop shortcut, CLI, private Node runtime, and installer-added
-runtime PATH entry. It leaves Git, VS Code, user workspaces, and system-installed
+runtime PATH entry. It also removes this edition's timestamped installation
+logs from the Desktop and home folder. Save a copy elsewhere first if you
+need it for support. It leaves Git, VS Code, user workspaces, and system-installed
 language runtimes unchanged. The `--uninstall` alias remains available.
 
 ## Contributing and handoff
