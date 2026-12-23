@@ -7,6 +7,41 @@ release folder, or run this script manually from that folder.
 param()
 
 $ErrorActionPreference = 'Stop'
+$logPrefix = 'Hatch-Code'
+$installLog = $null
+foreach ($folder in @([Environment]::GetFolderPath('DesktopDirectory'), $HOME)) {
+  if (!$folder) { continue }
+  try {
+    $file = Join-Path $folder ($logPrefix + ("-Install-{0:yyyyMMdd-HHmmss-fff}-$PID.log" -f (Get-Date)))
+    Start-Transcript -LiteralPath $file -NoClobber | Out-Null
+    $installLog = $file
+    Write-Host "Installation log: $file"
+    break
+  } catch { continue }
+}
+if (!$installLog) { Write-Warning 'Cannot save the installation log. Please save any terminal errors.' }
+
+# Windows PowerShell transcripts omit native output sent directly to the console.
+function Invoke-InstallerTool($tool, [string[]]$arguments, [switch]$LanguageSetup) {
+  $executable = (Get-Command $tool -ErrorAction Stop).Source
+  $ErrorActionPreference = 'Continue'
+  $headingShown = $false
+  & $executable @arguments 2>&1 | ForEach-Object {
+    $line = "$_"
+    if ($LanguageSetup -and $line -ceq 'Installing extensions...') {
+      # VS Code repeats this heading for each independent install or retry.
+      if (!$headingShown) { Write-Host $line }
+      $headingShown = $true
+    } elseif ($LanguageSetup -and $line -cmatch '^\[HATCH_PROMPT\](.*)$') {
+      Write-Host -NoNewline $Matches[1]
+    } else {
+      Write-Host $line
+    }
+  }
+  if ($LASTEXITCODE -ne 0) { throw "$tool failed with exit code $LASTEXITCODE." }
+}
+
+try {
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 $BrandingPath = Join-Path $RepositoryRoot 'cli\branding.json'
 if (-not (Test-Path -LiteralPath $BrandingPath)) { throw 'The extracted installer is missing cli\branding.json.' }
@@ -38,8 +73,7 @@ function Install-WingetPackage([string]$Id, [string]$Name, [string[]]$ExtraArgs 
   $arguments = @('install', '--id', $Id, '--exact', '--source', 'winget', '--accept-package-agreements', '--accept-source-agreements')
   if (-not $InstallerControlsScope) { $arguments += @('--scope', 'user') }
   $arguments += $ExtraArgs
-  & winget @arguments
-  if ($LASTEXITCODE -ne 0) { throw "Could not install $Name for the current user with winget." }
+  Invoke-InstallerTool winget $arguments
 }
 
 function Install-UserNode {
@@ -173,17 +207,29 @@ Install-HatchApplication
 $env:npm_config_prefix = Join-Path $HatchHome 'npm'
 Push-Location $AppHome
 try {
-  npm install --global ./cli
-  if ($LASTEXITCODE -ne 0) { throw "$ProductName CLI installation failed." }
+  Invoke-InstallerTool npm.cmd @('install', '--global', './cli')
   $npmPrefix = (& npm prefix --global).Trim()
   Add-UserPath $npmPrefix
   $hatchCommand = Join-Path $npmPrefix "$CommandName.cmd"
   if (-not (Test-Path -LiteralPath $hatchCommand)) { throw "$ProductName was installed but its launcher was not found at $hatchCommand." }
-  & $hatchCommand configure-languages
-  if ($LASTEXITCODE -ne 0) { throw "$ProductName language setup failed with exit code $LASTEXITCODE." }
+  $env:HATCH_INSTALL_TERMINAL = 'powershell'
+  try { Invoke-InstallerTool $hatchCommand @('configure-languages') -LanguageSetup }
+  finally { Remove-Item Env:HATCH_INSTALL_TERMINAL -ErrorAction SilentlyContinue }
   New-HatchDesktopShortcut
 } finally {
   Pop-Location
 }
 
-Write-Host "$ProductName is configured for the current Windows user. Open any folder from the desktop shortcut or $CommandName command."
+Write-Host 'Installation complete!'
+Write-Host "Double-click the $ProductName shortcut on your Desktop to get started."
+} catch {
+  Write-Host "Installation failed. $($_.Exception.Message)"
+  throw
+} finally {
+  if ($installLog) {
+    Stop-Transcript -ErrorAction SilentlyContinue | Out-Null
+    Write-Host "If you encounter any errors, email the installation log to your instructor."
+    Write-Host "Review the log for private information before attaching it."
+    Write-Host $installLog
+  }
+}

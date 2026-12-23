@@ -80,6 +80,10 @@ Choose the archive for your operating system, download it, and extract the entir
 archive before running the installer. Setup requires internet access and
 installs the editor extensions configured by the release maintainer.
 
+If you see errors, email your instructor the latest ${productFileName}-Install-*.log file
+from your Desktop. Setup prints the full path if it saves the file elsewhere.
+Review the log for private information before attaching it.
+
 ## Windows
 ${windowsInstaller ? `
 For a standalone installation, download ${productFileName}-install.ps1 from your
@@ -260,6 +264,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const distRoot = join(here, 'dist');
 const productName = optionValue('--name') || 'Hatch Code';
 const productFileName = productName.replace(/\s+/g, '-');
+// Logging starts before Node or verified branding metadata is available.
+// Encode the prefix for Windows PowerShell 5.1, which reads BOM-less scripts as ANSI.
+function brandWindowsLog(script) {
+  return script.replace("$logPrefix = 'Hatch-Code'", () =>
+    `$logPrefix = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(productFileName).toString('base64')}'))`);
+}
 const commandName = optionValue('--command') || commandFromProductName(productName);
 const base = downloadBase(optionValue('--download-base-url'));
 if (!process.argv.includes('--target')) {
@@ -316,8 +326,8 @@ const commonReleaseFiles = [
 ];
 const platformReleaseFiles = {
   windows: ['scripts/bootstrap.cmd', 'scripts/bootstrap.ps1'],
-  macos: ['scripts/bootstrap.sh'],
-  linux: ['scripts/bootstrap.sh'],
+  macos: ['scripts/bootstrap.sh', 'scripts/install-log.sh'],
+  linux: ['scripts/bootstrap.sh', 'scripts/install-log.sh'],
 };
 
 await rm(stagingRoot, { recursive: true, force: true });
@@ -327,9 +337,16 @@ for (const item of [...commonReleaseFiles, ...platformReleaseFiles[target]]) {
   const destination = join(stagingRoot, item);
   await mkdir(dirname(destination), { recursive: true });
   await copyFile(join(repositoryRoot, item), destination);
+  if (item === 'scripts/bootstrap.ps1') {
+    await writeFile(destination, brandWindowsLog(await readFile(destination, 'utf8')));
+  }
   // Windows checkouts can contain CRLF; Unix interpreters require LF scripts.
   if (target !== 'windows' && /\.(sh|js)$/.test(item)) {
-    const contents = await readFile(destination, 'utf8');
+    let contents = await readFile(destination, 'utf8');
+    if (item === 'scripts/bootstrap.sh') {
+      contents = contents.replace("start_install_log 'Hatch-Code'", () =>
+        "start_install_log '" + productFileName.replaceAll("'", "'\\''") + "'");
+    }
     await writeFile(destination, contents.replace(/\r\n/g, '\n'));
   }
 }
@@ -387,7 +404,7 @@ console.log(`Created ${archivePath}`);
 if (target === 'windows') {
   const zip = await readFile(archivePath);
   const template = await readFile(join(here, 'install-windows.ps1.template'), 'utf8');
-  const installer = template.replace('@ZIP_SHA256@', createHash('sha256').update(zip).digest('hex'))
+  const installer = brandWindowsLog(template).replace('@ZIP_SHA256@', createHash('sha256').update(zip).digest('hex'))
     .replace('@ZIP_BASE64@', zip.toString('base64'));
   const installerPath = join(distRoot, `${productFileName}-install.ps1`);
   await writeFile(installerPath, installer);

@@ -20,8 +20,9 @@ param([switch]$VerifyOnly)
     }
 
     $temp = Join-Path ([IO.Path]::GetTempPath()) ("hatch-install-" + [guid]::NewGuid())
-    New-Item -ItemType Directory -Path $temp | Out-Null
+    $started = $false
     try {
+        New-Item -ItemType Directory -Path $temp | Out-Null
         $zip = Join-Path $temp 'windows.zip'
         $payload = Join-Path $temp 'package'
         [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($embedded))
@@ -49,9 +50,25 @@ param([switch]$VerifyOnly)
 
         # Match the packaged bootstrap.cmd without its final pause.
         & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $bootstrap
+        $started = $true
         if ($LASTEXITCODE -ne 0) { throw "$product setup failed (exit $LASTEXITCODE)." }
-        Write-Host "Open a new terminal and run $command.cmd doctor."
+    } catch {
+        if (!$VerifyOnly -and !$started) {
+            $message = $_.Exception.Message
+            foreach ($folder in @([Environment]::GetFolderPath('DesktopDirectory'), $HOME)) {
+                if (!$folder) { continue }
+                try {
+                    $logPrefix = 'Hatch-Code'
+                    $log = Join-Path $folder ($logPrefix + ("-Install-{0:yyyyMMdd-HHmmss-fff}-$PID.log" -f (Get-Date)))
+                    "Windows installer failed before setup. $message" | Out-File -LiteralPath $log -NoClobber -Encoding utf8
+                    Write-Host "Review this log for private information and email it to your instructor:"
+                    Write-Host $log
+                    break
+                } catch { continue }
+            }
+        }
+        throw
     } finally {
-        Remove-Item -LiteralPath $temp -Recurse -Force
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
     }
 }

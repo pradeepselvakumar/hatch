@@ -19,6 +19,7 @@ test('Unix installer selects and verifies the archive, preserves stdin and clean
   const root = await mkdtemp(join(tmpdir(), 'unix install '));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'temp'));
+  await mkdir(join(root, 'Desktop'));
   const files = ['cli/branding.json', 'cli/bin/demo.js', 'vscode-profile/settings.json', 'scripts/bootstrap.sh'];
   for (const name of files) {
     await mkdir(dirname(join(root, name)), { recursive: true });
@@ -33,7 +34,9 @@ test('Unix installer selects and verifies the archive, preserves stdin and clean
   const script = await readFile(join(root, 'Demo-install.sh'), 'utf8');
   assert.ok(!script.includes('\r'));
   const harness = `
-    export TMPDIR="$PWD/temp" HATCH_HOME="$PWD/isolated"
+    export HOME="$PWD" TMPDIR="$PWD/temp" HATCH_HOME="$PWD/isolated"
+    xdg-user-dir() { echo "$HOME/Desktop"; }
+    export -f xdg-user-dir
     uname() { if [[ "$1" == -s ]]; then echo "$TEST_OS"; else echo arm64; fi; }
     curl() {
       [[ "$1" == -q && "$3" == --proto && "$4" == =https && "$5" == --proto-redir && "$6" == =https ]] || return 1
@@ -55,6 +58,8 @@ test('Unix installer selects and verifies the archive, preserves stdin and clean
     const result = run(os);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.ok(result.stdout.includes('BOOT ' + platform + ' all'), result.stdout);
+    assert.doesNotMatch(result.stdout, /demo doctor/);
+    assert.match(result.stdout, /email the installation log to your instructor/);
     assert.ok(result.stdout.includes("Student's $HOME"));
     const verify = run(os, '', '', ['--verify-only']);
     assert.equal(verify.status, 0, verify.stderr);
@@ -64,6 +69,14 @@ test('Unix installer selects and verifies the archive, preserves stdin and clean
   assert.match(run('Linux', 'corrupt').stderr, /SHA-256 verification failed/);
   assert.match(run('Other').stderr, /requires macOS or Linux/);
   assert.match(run('Linux', '', 'n\n').stdout, /Cancelled/);
-  assert.equal(run('Linux', 'fail').status, 7);
+  const failure = run('Linux', 'fail');
+  assert.equal(failure.status, 7);
+  assert.match(failure.stdout, /email the installation log to your instructor/);
+  const logs = await readdir(join(root, 'Desktop'));
+  assert.equal(logs.length, 7);
+  for (const file of logs) assert.match(file, /^Demo-Install-.*\.log$/);
+  const contents = await Promise.all(logs.map(file => readFile(join(root, 'Desktop', file), 'utf8')));
+  assert.ok(contents.some(log => log.includes('BOOT Linux all') && log.includes('Installer exit code: 7')));
+  assert.ok(contents.some(log => log.includes('SHA-256 verification failed')));
   assert.deepEqual(await readdir(join(root, 'temp')), []);
 });

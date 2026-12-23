@@ -57,7 +57,7 @@ export function downloadBase(value) {
 }
 
 export async function createUnixInstaller(dist, prefix, product, command, base) {
-  const fields = { PRODUCT: product, COMMAND: command };
+  const fields = { PRODUCT: product, COMMAND: command, PREFIX: prefix };
   for (const platform of ['macOS', 'Linux']) {
     const name = prefix + '-' + platform + '.tar.gz';
     const bytes = await readFile(join(dist, name));
@@ -65,7 +65,9 @@ export async function createUnixInstaller(dist, prefix, product, command, base) 
     fields[platform + '_URL'] = base ? base + '/' + encodeURIComponent(name) : '';
     fields[platform + '_SHA'] = createHash('sha256').update(bytes).digest('hex');
   }
-  const template = await readFile(new URL('./install-unix.sh.template', import.meta.url), 'utf8');
+  const logger = await readFile(new URL('../scripts/install-log.sh', import.meta.url), 'utf8');
+  const template = (await readFile(new URL('./install-unix.sh.template', import.meta.url), 'utf8'))
+    .replace('# INSTALL_LOG_FUNCTIONS', () => logger);
   const script = template.replace(/\r\n/g, '\n').replace(/@([a-zA-Z_]+)@/g, (_, key) =>
     "'" + fields[key].replaceAll("'", "'\\''") + "'");
   const path = join(dist, prefix + '-install.sh');

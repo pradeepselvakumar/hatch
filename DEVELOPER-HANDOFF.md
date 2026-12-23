@@ -2,6 +2,27 @@
 
 # Developer Handoff: Hatch Code
 
+Successful Windows, macOS and Linux bootstraps direct students to the
+branded desktop shortcut. The log footer gives instructor email guidance.
+The standalone installers no longer suggest running doctor after setup.
+
+Installer logs use the release filename prefix (e.g. BHCC-Code-Install-*.log)
+even before package verification. Timestamped logs go on the Desktop
+with a home folder fallback. Unix releases embed scripts/install-log.sh in
+the download script and include it for manual setup. Windows uses a setup
+transcript and a separate error log for failures before bootstrap. Verify-only
+does not start logging. HATCH_INSTALL_TERMINAL preserves interactive CLI
+prompts with logged output and still requires TTY input.
+The Windows bootstrap uses the powershell value to mark prompt lines
+for Write-Host -NoNewline. It displays the VS Code install heading once
+per configuration while retaining per-extension output and retries.
+
+macOS C++ probes the Homebrew formula prefix before installing GCC 15 and
+again after installation. The install streams both output channels and
+detects shallow taps and permission errors for recovery guidance. Failure
+still stops language configuration before saving the selection. No automated
+ownership changes or Git repairs. Native macOS validation remains pending.
+
 Packaged macOS uninstall checks for the private user-data directory in
 running editor arguments and retries busy profile removal before removing
 the shortcut, PATH entry or CLI. The private npm prefix is removed by the

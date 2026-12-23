@@ -197,6 +197,27 @@ test('macOS C++ finds GCC 15 in both Homebrew prefixes outside the shell PATH', 
   }
 });
 
+test('macOS C++ reports both Homebrew failures without running repairs', async () => {
+  const calls = [];
+  const cpp = new MacosCpp('test-home', {
+    exists: () => false,
+    run(command, args) {
+      calls.push([command, ...args]);
+      return { status: args[0] === '--version' ? 0 : 1 };
+    },
+    start(command, args, options) {
+      calls.push([command, ...args]);
+      return spawn(process.execPath, ['-e', `
+        console.log('homebrew-core is a shallow clone.');
+        console.error('Error: The following directories are not writable by your user:');
+        process.exitCode = 1;
+      `], options);
+    },
+  });
+  await assert.rejects(cpp.install(), /brew doctor.*shallow clone.*brew update.*add-lang cpp/s);
+  assert.deepEqual(calls, [['brew', '--version'], ['brew', '--prefix', 'gcc@15'], ['brew', 'install', 'gcc@15']]);
+});
+
 test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and reports failures', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-cpp home-'));
   try {
@@ -209,10 +230,14 @@ test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and re
       run(command, args) {
         calls.push([command, ...args]);
         if (command === 'brew' && args[0] === '--version') return { status: 0, stdout: 'Homebrew' };
-        if (command === 'brew' && args[0] === 'install') { installed = true; return { status: 0 }; }
         if (command === 'brew' && args[0] === '--prefix') return { status: 0, stdout: join(temporary, "brew's prefix") };
         if ((command === compiler && installed) || (command === join(cpp.bin, 'g++') && ready)) return { status: 0, stdout: '15.3.0\n' };
         return { status: 1, stdout: '' };
+      },
+      start(command, args, options) {
+        calls.push([command, ...args]);
+        installed = true;
+        return spawn(process.execPath, ['-e', ''], options);
       },
     });
     await cpp.install();
@@ -220,6 +245,10 @@ test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and re
     const wrapper = await readFile(join(cpp.bin, 'g++'), 'utf8');
     assert.ok(wrapper.includes("'\\''"));
     assert.ok(wrapper.endsWith(' "$@"\n'));
+    calls.length = 0;
+    await cpp.install();
+    assert.ok(calls.some(call => call.includes('--prefix')));
+    assert.ok(!calls.some(call => call.includes('install')));
     ready = true;
     cpp.exists = file => file === join(cpp.bin, 'g++');
     calls.length = 0;
@@ -230,7 +259,11 @@ test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and re
     const catalog = { packs: { cpp: { runtimeCommands: [['g++']], runCommands: [], debugCommands: [] } } };
     assert.ok((await manager.environmentFor(['cpp'], catalog))[Object.keys(process.env).find(key => key.toLowerCase() === 'path')].startsWith(cpp.bin));
     assert.deepEqual(await manager.environmentFor([], catalog), { ...process.env });
-    const failing = new MacosCpp(temporary, { exists: () => false, run: (command, args) => ({ status: command === 'brew' && args[0] === '--version' ? 0 : 1, stdout: '' }) });
+    const failing = new MacosCpp(temporary, {
+      exists: () => false,
+      run: (command, args) => ({ status: command === 'brew' && args[0] === '--version' ? 0 : 1, stdout: '' }),
+      start: () => spawn(process.execPath, ['-e', 'process.exitCode = 1']),
+    });
     await assert.rejects(failing.install(), /Could not install gcc@15/);
     const noBrew = new MacosCpp(temporary, { exists: () => false, run: () => ({ status: 1, stdout: '' }) });
     await assert.rejects(noBrew.install(), /Could not download the Homebrew installer/);
@@ -936,11 +969,17 @@ test('builds all three operating-system archives when target is omitted', async 
     for (const output of outputs) await stat(output);
     const zip = await readFile(join(dist, 'All-Targets-Test-Windows.zip'));
     const installer = await readFile(join(dist, 'All-Targets-Test-install.ps1'), 'utf8');
+    const encodedPrefix = Buffer.from('All-Targets-Test').toString('base64');
+    assert.ok(installer.includes(`FromBase64String('${encodedPrefix}')`));
+    assert.match(await readFile(join(dist, 'All-Targets-Test-README.md'), 'utf8'), /All-Targets-Test-Install-\*\.log/);
     assert.ok(installer.includes(`$embedded = '${zip.toString('base64')}'`));
     assert.ok(installer.includes(`$sha256 = '${createHash('sha256').update(zip).digest('hex')}'`));
     assert.match(await readFile(join(dist, 'All-Targets-Test-README.md'), 'utf8'), /All-Targets-Test-install\.ps1/);
     if (process.platform === 'win32') {
       // Discover Windows PowerShell modules independently of the parent pwsh session.
+      const bootstrap = spawnSync('tar', ['-xOf', join(dist, 'All-Targets-Test-Windows.zip'), 'scripts/bootstrap.ps1'], { encoding: 'utf8' });
+      assert.ok(bootstrap.stdout.includes(`FromBase64String('${encodedPrefix}')`));
+      assert.match(bootstrap.stdout, /Installation complete![\s\S]*Double-click the \$ProductName shortcut on your Desktop to get started\./);
       const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'psmodulepath'));
       const verified = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', join(dist, 'All-Targets-Test-install.ps1'), '-VerifyOnly'], { encoding: 'utf8', env });
@@ -953,6 +992,10 @@ test('builds all three operating-system archives when target is omitted', async 
       for (const script of ['scripts/bootstrap.sh', 'cli/bin/all-targets-test.js', `Install All Targets Test.${launcher}`]) {
         const extracted = spawnSync('tar', ['-xOf', archive, script], { encoding: 'utf8' });
         assert.equal(extracted.status, 0, extracted.stderr);
+        if (script === 'scripts/bootstrap.sh') {
+          assert.ok(extracted.stdout.includes("start_install_log 'All-Targets-Test'"));
+          assert.match(extracted.stdout, /Installation complete![\s\S]*Double-click the \$product_name shortcut on your Desktop to get started\./);
+        }
         assert.ok(extracted.stdout.startsWith(script.endsWith('.desktop') ? '[Desktop Entry]' : '#!'), script);
         assert.ok(!extracted.stdout.includes('\r'), `${archive}: ${script} must use LF`);
         const mode = spawnSync('tar', ['-tvf', archive, script], { encoding: 'utf8' });
@@ -1138,7 +1181,7 @@ test('uses default language support when configuration has no interactive termin
   try {
     const hatchHome = join(temporary, 'hatch');
     const code = await fakeCode(temporary);
-    const result = run(['configure-languages'], { HATCH_HOME: hatchHome, HATCH_CODE_BIN: code });
+    const result = run(['configure-languages'], { HATCH_HOME: hatchHome, HATCH_CODE_BIN: code, HATCH_INSTALL_TERMINAL: '1' });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /No interactive terminal detected; using defaults: javascript/);
     assert.deepEqual(JSON.parse(await readFile(join(hatchHome, 'config', 'languages.json'), 'utf8')), { enabled: ['javascript'] });

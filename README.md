@@ -24,6 +24,14 @@ toolchains managed under the user's Hatch installation.
 
 ## Installation
 
+**If you see errors during setup, email the latest installation log to
+your instructor.** The filename matches your edition, such as
+`Hatch-Code-Install-*.log` or `BHCC-Code-Install-*.log`.
+Look on your Desktop or use the full path shown
+in the installer. If the Desktop is unavailable, check your home folder.
+Review the file before attaching it. It can include your username, local
+paths and download URLs. Hatch does not send the log automatically.
+
 ### Standalone Windows installer
 
 Every Windows build includes a self-contained PowerShell installer. For
@@ -38,8 +46,7 @@ Append `-VerifyOnly` to verify and inspect the package without installing.
 The script includes the Windows ZIP and its SHA-256 digest. The installer
 asks before setup. It stops if the installed app belongs to another edition.
 The execution policy option applies only to the launched process. After
-setup, open a new terminal and run `hatch-code.cmd doctor` or the equivalent
-command for your edition.
+setup, double-click the Hatch Code shortcut on your Desktop to get started.
 
 ### One-command installation on macOS and Linux
 
@@ -401,6 +408,14 @@ selection at `~/.hatch/config/catalog.json`, and managed runtimes at
 On macOS, removing C++ or uninstalling Hatch preserves Homebrew GCC. Update
 an existing installation with the new release and select C++, or run
 `hatch-code add-lang cpp` after updating the application files.
+
+If macOS C++ setup fails, Hatch checks for an existing GCC 15 in Homebrew's
+formula directory before attempting another install. If Homebrew reports
+unwritable directories, run `brew doctor` and ask the installation owner or
+IT to review permissions. For a shallow tap, have the owner fetch its full
+history using Homebrew's instructions and run `brew update` once writable.
+Hatch does not perform these repairs. To use other languages in the meantime,
+rerun setup through the installer without C++ and add it after repair.
 
 See the [run and debug validation matrix](docs/language-run-debug-validation.md)
 for release checks covering the editor Run action, Ctrl+F5, and F5. Windows x64

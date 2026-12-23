@@ -227,11 +227,11 @@ async function prepareWindowsInstall(id, afterFailure) {
         console.warn(`Could not move incomplete extension: ${cause.message}`);
         return false;
       }
-      if (attempt || !process.stdin.isTTY || !process.stdout.isTTY) {
+      if (attempt || !interactiveTerminal()) {
         throw new Error(`The folder is locked. Close ${productName} and stop debugging. If needed, restart Windows before running setup again.`);
       }
       const prompt = createInterface({ input: process.stdin, output: process.stdout });
-      try { await prompt.question(`Close ${productName} and stop debugging. Press Enter to retry ${id}. `); }
+      try { await prompt.question(promptLine(`Close ${productName} and stop debugging. Press Enter to retry ${id}. `)); }
       finally { prompt.close(); }
     }
   }
@@ -342,11 +342,20 @@ async function installRemoteExtension(url) {
   }
 }
 
+function interactiveTerminal() {
+  return process.stdin.isTTY && (process.stdout.isTTY || ['1', 'powershell'].includes(process.env.HATCH_INSTALL_TERMINAL));
+}
+
+// Windows PowerShell forwards logged native output one complete line at a time.
+function promptLine(text) {
+  if (process.env.HATCH_INSTALL_TERMINAL !== 'powershell') return text;
+  return `[HATCH_PROMPT]${text}\n`;
+}
+
 async function promptForLanguages(catalog) {
   const prompt = languageSelectionPrompt(catalog);
   console.log(prompt.text);
-  const terminal = process.stdin.isTTY && process.stdout.isTTY;
-  if (!terminal) {
+  if (!interactiveTerminal()) {
     console.log(`No interactive terminal detected; using defaults: ${catalog.defaults.join(', ') || 'none'}`);
     return [...catalog.defaults];
   }
@@ -354,7 +363,8 @@ async function promptForLanguages(catalog) {
   const readline = createInterface({ input: process.stdin, output: process.stdout });
   try {
     while (true) {
-      const answer = await readline.question(`\nSelection [${prompt.defaultAnswer || 'none'}]: `);
+      console.log();
+      const answer = await readline.question(promptLine(`Selection [${prompt.defaultAnswer || 'none'}]: `));
       try { return parseLanguageSelection(answer, catalog); }
       catch (error) { console.error(error.message); }
     }

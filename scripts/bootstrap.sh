@@ -5,6 +5,10 @@
 set -euo pipefail
 
 repository_root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+if [[ -z "${HATCH_INSTALL_LOG:-}" ]]; then
+  source "$repository_root/scripts/install-log.sh"
+  start_install_log 'Hatch-Code'
+fi
 hatch_home="${HATCH_HOME:-$HOME/.hatch}"
 node_home="$hatch_home/runtime/node"
 node_bin="$node_home/bin"
@@ -317,4 +321,5 @@ cd "$app_home"
 create_desktop_shortcut
 "$node_bin/node" "$app_home/cli/lib/shell-path.js" "$hatch_home"
 
-echo "$product_name is configured. Open the desktop shortcut, or use $command_name in a new terminal window."
+echo 'Installation complete!'
+echo "Double-click the $product_name shortcut on your Desktop to get started."

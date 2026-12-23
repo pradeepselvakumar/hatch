@@ -9,9 +9,6 @@ set "exit_code=%ERRORLEVEL%"
 if not "%exit_code%"=="0" (
   echo.
   echo Setup did not finish. Review the message above and try again.
-) else (
-  echo.
-  echo Setup finished successfully.
 )
 pause
 exit /b %exit_code%

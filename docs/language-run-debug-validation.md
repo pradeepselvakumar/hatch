@@ -2,6 +2,21 @@
 
 # Language run and debug validation
 
+Installer logging — native interactive checks pending. On each OS confirm
+the language selection prompt appears before typing, then check that a
+failed setup prints the log path and the Desktop log includes the error.
+Check that the log name starts with the edition's archive prefix followed by
+`-Install-`, including for failures before extraction.
+On Windows also check the extension retry prompt. A Windows PowerShell
+fixture verified inline prompt output and a single heading across two
+extension messages. Confirm same-line typing in an interactive terminal.
+
+macOS GCC 15 installation recovery — simulated on Windows. Tests cover
+reuse from a custom formula prefix and simultaneous shallow tap and write
+permission errors. Native Intel and Apple Silicon checks are pending. In a
+disposable environment, verify the failed install reports both issues, retry
+after Homebrew repair, then verify compiler selection, Run, Ctrl+F5 and F5.
+
 Secondary sidebar default verified in the rebuilt Windows ZIP and both Unix
 tarballs. Profile tests cover the hidden default and an explicit visibility
 override. First-open layout has not been checked in a live editor.

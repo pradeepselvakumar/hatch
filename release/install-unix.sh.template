@@ -5,6 +5,8 @@ set -euo pipefail
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 product=@PRODUCT@
 command_name=@COMMAND@
+# INSTALL_LOG_FUNCTIONS
+if [[ $# == 0 ]]; then start_install_log @PREFIX@; fi
 case "$(uname -s)" in
   Darwin) platform=macOS; file=@macOS_FILE@; url=@macOS_URL@; expected=@macOS_SHA@ ;;
   Linux) platform=Linux; file=@Linux_FILE@; url=@Linux_URL@; expected=@Linux_SHA@ ;;
@@ -40,7 +42,12 @@ if ! "$verify"; then
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/hatch-install.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+cleanup() {
+  local status=$?
+  rm -rf -- "$work"
+  if ! "$verify" && [[ -n "${HATCH_INSTALL_LOG:-}" ]]; then finish_install_log "$status"; fi
+}
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -67,4 +74,3 @@ if "$verify"; then
   exit 0
 fi
 /bin/bash "$payload/scripts/bootstrap.sh"
-printf 'Open a new terminal and run %s doctor.\n' "$command_name"

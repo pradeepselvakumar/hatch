@@ -16,6 +16,7 @@ test('Windows installer verifies before bootstrap and protects other editions',
       const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `
         $ErrorActionPreference = 'Stop'
         $source = Get-Content -Raw -LiteralPath $env:INSTALLER
+        $source = $source.Replace('[Environment]::GetFolderPath(''DesktopDirectory''), $HOME', '$PWD.Path')
         New-Item -ItemType Directory payload/cli,payload/scripts,downloads | Out-Null
         $env:TEMP = (Resolve-Path downloads).Path
         '{"productName":"Campus Code","commandName":"learn-cli"}' | Set-Content payload/cli/branding.json
@@ -31,6 +32,15 @@ test('Windows installer verifies before bootstrap and protects other editions',
           throw "Expected failure matching $pattern"
         }
         ExpectFailure 'SHA-256'
+        if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'SHA-256')) { throw 'Missing failure log' }
+        $bootstrap = Get-Content -Raw (Join-Path (Split-Path $env:INSTALLER) '../scripts/bootstrap.ps1')
+        $bootstrap = $bootstrap.Replace('[Environment]::GetFolderPath(''DesktopDirectory''), $HOME', '$PWD.Path')
+        $bootstrap = $bootstrap.Substring(0, $bootstrap.IndexOf('$RepositoryRoot =')) +
+          'Invoke-InstallerTool cmd.exe @("/d", "/c", "echo [HATCH_PROMPT]Selection [1]: & echo answer& echo Installing extensions...& echo First installed& echo Installing extensions...& echo Second installed& echo simulated error 1>&2 & exit /b 7") -LanguageSetup' +
+          $bootstrap.Substring($bootstrap.LastIndexOf("} catch {"))
+        try { & ([scriptblock]::Create($bootstrap)) } catch { if ($_.Exception.Message -notmatch 'exit code 7') { throw } }
+        if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'simulated error')) { throw 'Missing native stderr' }
+        if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'exit code 7')) { throw 'Missing bootstrap failure' }
         $installer = [scriptblock]::Create($source.Replace('@ZIP_SHA256@', $digest))
         $answer = 'n'
         & $installer
@@ -51,7 +61,11 @@ test('Windows installer verifies before bootstrap and protects other editions',
       `], { cwd: dir, encoding: 'utf8', env: { ...env, HATCH_HOME: join(dir, 'home'),
         INSTALLER: fileURLToPath(new URL('../../release/install-windows.ps1.template', import.meta.url)) } });
       assert.equal(result.status, 0, result.error?.message || result.stderr + result.stdout);
-      assert.match(result.stdout, /learn-cli\.cmd doctor/);
+      assert.doesNotMatch(result.stdout, /learn-cli\.cmd doctor/);
+      assert.match(result.stdout, /email the installation log to your instructor/);
+      assert.match(result.stdout, /Selection \[1\]: answer/);
+      assert.equal(result.stdout.match(/Installing extensions\.\.\./g)?.length, 1);
+      assert.match(result.stdout, /First installed\r?\nSecond installed/);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
