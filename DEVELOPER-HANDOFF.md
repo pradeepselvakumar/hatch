@@ -2,12 +2,23 @@
 
 # Developer Handoff: Hatch Code
 
-Windows BHCC Code preview is local only. Run `npm run build:bhcc` after
-changes. In the checkout, `release/bhcc/install.ps1` invokes the generated
-`release/dist/BHCC-Code-install.ps1` containing the ZIP and checksum.
-The template's older download fallback pins a GitHub commit and SHA-256.
-That remote ZIP lacks recovery. Use the generated script for standalone tests.
-Test with `-VerifyOnly` and `node --test cli/test/bhcc-installer.test.js`.
+The bundled profile defaults `workbench.secondarySideBar.defaultVisibility`
+to `hidden`. Explicit preferences and saved workspace layouts are preserved.
+
+Unix targets produce only tarballs for both installation methods. Windows retains its ZIP. An all-target build
+uses `release/unix-release.mjs` and `release/install-unix.sh.template` to
+generate one Bash installer. Supply `--download-base-url` for HTTPS delivery
+or leave it out for adjacent local archives. The script verifies the selected
+tarball before extracting it, preserves terminal input and cleans its
+temporary directory on exit. The Unix bootstrap checks installed branding
+before replacing an app. Native macOS and Linux validation remains pending.
+
+Every Windows build, including an all-target build, writes
+`release/dist/<Product>-install.ps1` beside its ZIP. The release builder
+embeds the archive and its digest in `release/install-windows.ps1.template`.
+The script reads branding from the verified package. Edition-specific
+arguments and hosting are maintained outside Hatch.
+Test with `-VerifyOnly` and `node --test cli/test/windows-installer.test.js`.
 The bootstrap runs in a child process with the same process-scoped policy
 as bootstrap.cmd. Full interactive setup via this entry point is pending.
 
@@ -21,9 +32,9 @@ launcher avoids Node's shell argument deprecation. The VS Code CLI's
 DEP0169 warning is filtered on extension install only.
 
 2026-10-22 missing base extension: added `impleta.vcr` to the managed base
-manifest after confirming the October 14 BHCCCode ZIP omitted it. Rebuilt all
-three BHCCCode target ZIPs locally; no release was published. Existing installs
-can run `bhcc-code --install-extension impleta.vcr`, or update application files
+manifest after confirming the October 14 branded ZIP omitted it. Rebuilt all
+three branded target ZIPs locally; no release was published. Existing installs
+can run their branded command with `--install-extension impleta.vcr`, or update application files
 and run setup. Packaged setup regression coverage checks inclusion and the
 editor install invocation. Real Marketplace installation and editor activation
 remain pending; no real-editor Run/F5 result is claimed.
@@ -104,7 +115,7 @@ covered by tests.
 | `cli/test/hatch-code.test.js` | Automated CLI, isolation, lifecycle, extension, catalog, and toolchain coverage. |
 | `vscode-profile/` | Managed settings, base extensions, catalog, schema, and catalog documentation. |
 | `scripts/` | Windows, macOS, and Linux bootstrap paths. |
-| `release/build-release.mjs` | Dependency-free OS-specific student ZIP builder. |
+| `release/build-release.mjs` | Dependency-free OS-specific student archive builder. |
 | `docs/language-run-debug-validation.md` | Manual editor Run/F5 matrix and recorded platform evidence. |
 | `telemetry/` | Consent-gated client package only; no server code. |
 
@@ -291,7 +302,7 @@ Homebrew for Git and the VS Code cask. Linux supports apt, dnf, and pacman and
 may require administrator permission for Git or VS Code.
 
 The release builder accepts `--target`, `--name`, `--command`, `--icon`,
-`--readme`, and repeatable `--extension-url` values. Omitting `--target` runs
+`--settings-source`, `--readme`, and repeatable `--extension-url` values. Omitting `--target` runs
 all three target builds; each supplied extension URL is included in every
 archive. `--icon` requires one target because the accepted formats are
 OS-specific. The builder
@@ -300,7 +311,7 @@ executable, and generates branded archive, installer, and desktop-launcher
 names. Icons are target-native: Windows `.ico`, macOS `.icns`, and Linux
 `.png`/`.svg`/`.xpm`. `--readme` creates a branded Markdown installation guide
 beside the archives that covers all three operating systems; the guide is not
-staged into a ZIP.
+staged into an archive.
 
 Defaults remain `Hatch Code` and `hatch-code`. The builder stages only the
 target launcher/bootstrap, CLI runtime, and `vscode-profile/settings.json`,

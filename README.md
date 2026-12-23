@@ -5,6 +5,9 @@ lecture exercises, and general programming. It uses private settings and
 extensions, so it can be managed independently from a student's normal VS Code
 profile.
 
+The secondary sidebar starts hidden in new workspaces. Toggle it with
+`Ctrl+Alt+B` on Windows and Linux or `Command+Option+B` on macOS.
+
 Hatch does not own or modify project folders. Students can open any existing
 folder and organize their work however they choose.
 
@@ -21,25 +24,38 @@ toolchains managed under the user's Hatch installation.
 
 ## Installation
 
-### BHCC Code on Windows (local preview)
+### Standalone Windows installer
 
-From the Hatch repository root, build the Windows preview with
-`npm run build:bhcc`. Run the local installer in PowerShell.
+Every Windows build includes a self-contained PowerShell installer. For
+the default edition, run this command from the directory where you saved
+the script.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\release\bhcc\install.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Hatch-Code-install.ps1
 ```
 
 Append `-VerifyOnly` to verify and inspect the package without installing.
-The preview uses the standalone `release/dist/BHCC-Code-install.ps1`,
-which includes the locally built ZIP and its SHA-256 digest. The installer
+The script includes the Windows ZIP and its SHA-256 digest. The installer
 asks before setup. It stops if the installed app belongs to another edition.
 The execution policy option applies only to the launched process. After
-setup, open a new terminal and run `bhcc-code.cmd doctor`.
+setup, open a new terminal and run `hatch-code.cmd doctor` or the equivalent
+command for your edition.
+
+### One-command installation on macOS and Linux
+
+Use the HTTPS installer URL from your release provider in Terminal. For example,
+
+```sh
+script="$(curl -qfsSL --proto '=https' --proto-redir '=https' https://example.edu/install.sh)" && /bin/bash -c "$script"
+```
+
+The script downloads the matching macOS or Linux tarball, checks its
+SHA-256 digest, then runs the interactive installer. It supports x86-64
+and ARM64. Setup may ask for administrator access to install prerequisites.
 
 ### Manual installation
 
-The student release contains one launcher for its target operating system:
+Extract the Windows ZIP or the macOS or Linux tarball into an empty folder. Open the launcher for your platform.
 
 - Windows: `Install Hatch Code.cmd`
 - macOS: `Install Hatch Code.command`
@@ -61,7 +77,7 @@ installation so desktop launches do not depend on your terminal's PATH.
 Rerun the installer if you move that VS Code installation. It installs the extensions configured
 in the release. During an interactive installation it asks which language
 packs to enable; pressing Enter accepts the default JavaScript/TypeScript
-support. After installation succeeds, the downloaded ZIP and extracted
+support. After installation succeeds, the downloaded archive and extracted
 installer directory can be deleted.
 
 The desktop shortcut starts VS Code with Hatch's private settings and
@@ -91,18 +107,39 @@ so you can use the remaining features.
 If an interrupted Windows Marketplace installation leaves an unregistered
 extension folder, setup can move it to a backup under `HATCH_HOME/vscode`
 before retrying. You don't need to delete files. If a lock persists, close
-the editor and stop debugging, then run `bhcc-code.cmd setup` for BHCC Code
+the editor and stop debugging, then run `campus-code.cmd setup` for Campus Code
 or `hatch-code.cmd setup` for Hatch Code. If necessary, restart Windows
 and run setup before reopening the editor.
+
+### Building a branded release
 
 Release builders can brand the installed command and desktop shortcut without
 editing source files. Run release commands from the repository root (the folder
 containing the root `package.json`). Omitting `--target` builds Windows, macOS,
-and Linux ZIPs together:
+and Linux archives together:
 
 ```bash
-npm run release:build -- --name "Campus Code" --command campus-code --readme
+npm run release:build -- --name "Campus Code" --command campus-code --download-base-url https://example.edu/releases --readme
 ```
+
+This produces one Windows ZIP, two Unix tarballs, two installers and an installation
+guide under `release/dist/`. Host `Campus-Code-macOS.tar.gz` and
+`Campus-Code-Linux.tar.gz` at the supplied base URL. Serve
+`Campus-Code-install.sh` as `install.sh` and keep it in sync with both
+tarballs. Without a base URL, the Bash script uses adjacent local tarballs.
+
+The Windows installer `Campus-Code-install.ps1` contains the
+same files as the Windows ZIP. For a one-command installation, serve the
+generated script alone as `install.ps1` over HTTPS. Substitute your own
+trusted script URL in the PowerShell example below.
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri 'https://example.edu/install.ps1' -ErrorAction Stop)))
+```
+
+Keep your edition's build command, icons and settings in your own project.
+Rebuild the script when you update the ZIP. The embedded checksum detects
+archive corruption, so the script itself still needs a trusted source.
 
 Use `--target` for a single operating system or when supplying its native icon:
 
@@ -115,13 +152,13 @@ command, and creates a **Campus Code** desktop shortcut. Use `--command` to
 override the derived command name. Icons must be `.ico` for Windows, `.icns`
 for macOS, or `.png`, `.svg`, or `.xpm` for Linux. Omitting the branding options
 preserves all existing Hatch Code names. `--readme` also writes
-`Campus-Code-README.md` beside the ZIPs with branded installation instructions
+`Campus-Code-README.md` beside the archives with branded installation instructions
 for Windows, macOS, and Linux.
 
 To give a branded release a default settings source, pass `--settings-source`:
 
 ```bash
-npm run release:build -- --name "BHCC Code" --command bhcc-code --settings-source https://raw.githubusercontent.com/OWNER/REPO/main/settings.json
+npm run release:build -- --name "Campus Code" --command campus-code --settings-source https://raw.githubusercontent.com/OWNER/REPO/main/settings.json
 ```
 
 Use a direct HTTPS URL or a path on the installed machine. Relative paths in
@@ -131,7 +168,7 @@ in the release and does not include a copy of the source file.
 Base extensions include Prettier (`esbenp.prettier-vscode`) and `impleta.vcr`
 and are configured in `vscode-profile/extensions.json`. Existing installations
 can add the latter with `hatch-code --install-extension impleta.vcr` (use
-`bhcc-code` for BHCCCode), or rerun setup after updating the application files.
+`campus-code` for Campus Code), or rerun setup after updating the application files.
 Entries in
 `enabled` may be VS Code Marketplace IDs or direct HTTPS URLs to VSIX files;
 URL extensions are downloaded and installed at the end of setup. Entries in
@@ -142,7 +179,7 @@ editing the source manifest, repeat `--extension-url` during the build:
 npm run release:build -- --name "Campus Code" --extension-url https://github.com/owner/repository/releases/download/v1.0.0/first.vsix --extension-url https://example.edu/second.vsix
 ```
 
-With no `--target`, each URL is included in all three ZIPs. The option changes
+With no `--target`, each URL is included in all three archives. The option changes
 only the staged `extensions.json`; it does not rewrite the repository copy.
 Use a direct raw-file or release-asset URL, not a GitHub `blob` page.
 
@@ -156,7 +193,7 @@ hatch-code setup
 
 ## Using Hatch Code
 
-Run `hatch-code --version` (or `bhcc-code --version` for BHCC Code) to print
+Run `hatch-code --version` (or `campus-code --version` for Campus Code) to print
 the installed launcher version. Use `hatch-code -- --version` for VS Code's version.
 
 Start the editor from the desktop shortcut or run:
@@ -221,11 +258,11 @@ produce an error instead of being silently ignored.
 Use the installed command to show, change, disable, or reset the source:
 
 ```bash
-bhcc-code --settings-source
-bhcc-code --settings-source https://raw.githubusercontent.com/OWNER/REPO/main/settings.json
-bhcc-code --settings-source "./managed settings.json"
-bhcc-code --settings-source --disable
-bhcc-code --settings-source --reset
+campus-code --settings-source
+campus-code --settings-source https://raw.githubusercontent.com/OWNER/REPO/main/settings.json
+campus-code --settings-source "./managed settings.json"
+campus-code --settings-source --disable
+campus-code --settings-source --reset
 ```
 
 Use `hatch-code` for the standard release. Relative paths set from the command
@@ -236,7 +273,7 @@ Hatch reads the source during setup and on launches through the Hatch CLI.
 The source can use JSON or JSON with comments and trailing commas. The direct
 desktop shortcut opens with the last applied settings. VCR builds with Hatch
 settings support refresh them in the background on activation. With VCR
-disabled, absent, or on an older build, run `bhcc-code setup`
+disabled, absent, or on an older build, run `campus-code setup`
 (or `hatch-code setup` for the standard release) to refresh them.
 The source's top-level keys override matching
 preferences in Hatch's private settings, with Hatch's enforced settings applied

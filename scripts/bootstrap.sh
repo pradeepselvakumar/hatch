@@ -278,6 +278,19 @@ install_user_node
 product_name="$("$node_bin/node" -p "require(process.argv[1]).productName" "$repository_root/cli/branding.json")"
 command_name="$("$node_bin/node" -p "require(process.argv[1]).commandName" "$repository_root/cli/branding.json")"
 icon_relative_path="$("$node_bin/node" -p "require(process.argv[1]).iconPath || ''" "$repository_root/cli/branding.json")"
+if [ -e "$app_home" ] || [ -L "$app_home" ]; then
+  if ! "$node_bin/node" -e '
+    const fs = require("node:fs");
+    const [file, product, command] = process.argv.slice(1);
+    try {
+      const installed = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (installed.productName !== product || installed.commandName !== command) process.exit(1);
+    } catch { process.exit(1); }
+  ' "$app_home/cli/branding.json" "$product_name" "$command_name"; then
+    echo "Cannot confirm $product_name ownership of $app_home. Stopping to protect existing files." >&2
+    exit 1
+  fi
+fi
 export PATH="$node_bin:$npm_prefix/bin:$PATH"
 
 case "$(uname -s)" in

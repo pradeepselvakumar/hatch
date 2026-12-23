@@ -7,7 +7,6 @@
     "telemetry"
   ],
   "scripts": {
-    "build:bhcc": "node ./release/bhcc/build.mjs",
     "test": "npm run test --workspaces --if-present",
     "release:build": "node ./release/build-release.mjs"
   },

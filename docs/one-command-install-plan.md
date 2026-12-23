@@ -1,17 +1,20 @@
 # One-command installation for Hatch Code and branded editions
 
-Windows first. Run `npm run build:bhcc` to produce a standalone Windows
-preview with the latest local bootstrap and extension recovery code. The
-[local entry point](../release/bhcc/install.ps1) runs this build in the
-checkout. The historical download path pins an older repository ZIP and
-does not contain these changes. The intended hosted command below is for
-review only. The script has not been published.
+Windows builds produce a standalone installer alongside the ZIP. Use
+the generic release options to supply branding. For example, run this
+from the Hatch repository root.
 
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri 'https://raw.githubusercontent.com/profpradeep/BHCCCode/main/install.ps1' -ErrorAction Stop)))
+npm run release:build -- --target windows --name "Campus Code" --command campus-code
+.\release\dist\Campus-Code-install.ps1 -VerifyOnly
 ```
 
-Proposed design. The URLs below are placeholders. Keep the existing ZIP
+The Windows script contains the entire ZIP and reads branding from it after
+verification. The maintainer chooses the hosting URL outside Hatch. Build
+both Unix tarballs and the shared script by omitting `--target` and adding
+`--download-base-url https://install.example.org/campus-code`. The script
+uses local sibling archives when no base URL is supplied. The URLs below
+are placeholders. Keep the manual archive
 download and double-click instructions available throughout rollout.
 
 ## Student experience
@@ -26,17 +29,17 @@ For Hatch Code on macOS or Linux, use a Bash or zsh terminal.
 script="$(curl -fsSL --proto '=https' --proto-redir '=https' https://install.example.org/hatch-code/install.sh)" && /bin/bash -c "$script"
 ```
 
-For BHCC Code on the same systems, only the URL changes.
+For Campus Code on the same systems, only the URL changes.
 
 ```sh
-script="$(curl -fsSL --proto '=https' --proto-redir '=https' https://install.example.org/bhcc-code/install.sh)" && /bin/bash -c "$script"
+script="$(curl -fsSL --proto '=https' --proto-redir '=https' https://install.example.org/campus-code/install.sh)" && /bin/bash -c "$script"
 ```
 
-For BHCC Code on Windows, use PowerShell. Generate the equivalent
+For Campus Code on Windows, use PowerShell. Generate the equivalent
 `hatch-code` URL for Hatch.
 
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -Uri 'https://install.example.org/bhcc-code/install.ps1' -ErrorAction Stop)))
+& ([scriptblock]::Create((Invoke-RestMethod -Uri 'https://install.example.org/campus-code/install.ps1' -ErrorAction Stop)))
 ```
 
 Serve scripts as plain text over HTTPS without redirects at the entry URL.
@@ -53,23 +56,22 @@ On success tell students to open a new terminal and run the branded
 
 | Platform | Command-line download | Manual download |
 | --- | --- | --- |
-| macOS | `.tar.gz` | `.zip` |
-| Linux | `.tar.gz` | `.zip` |
-| Windows | `.zip` | `.zip` |
+| macOS | `.tar.gz` | `.tar.gz` |
+| Linux | `.tar.gz` | `.tar.gz` |
+| Windows | `.ps1` with embedded ZIP | `.zip` |
 
 1. Build each edition with the existing `release/build-release.mjs` options
    for name, command, settings source, extensions and target-specific icon.
    Group outputs by command and unique release ID, including a build number
-   so a branding-only rebuild can have a new ID. Extend the builder to emit
-   Unix tarballs alongside the ZIPs from the same staged files, preserving
+   so a branding-only rebuild can have a new ID. Build
+   one tarball per Unix platform for both installation methods, preserving
    relative paths, LF endings and executable modes. Keep the new download
    scripts outside the archives.
 2. Add a release step that checks each archive's target, CLI version and
    packaged `cli/branding.json` against the expected edition. Reject missing,
    mixed or duplicate target/format pairs. Compute SHA-256 separately for
-   each finished archive. Generate Bash and PowerShell scripts from
-   shared templates with fixed per-target HTTPS asset URLs, hashes, command,
-   product and release ID. Validate identifiers and escape data for each
+   each finished archive. Generate Bash scripts from a shared template
+   with fixed per-target HTTPS asset URLs and hashes. Validate identifiers and escape data for each
    shell. Never interpolate an arbitrary brand argument into executable code.
 3. Publish immutable, anonymously downloadable archives and versioned scripts
    as GitHub Release assets. Use a protected static site such as GitHub
@@ -118,10 +120,10 @@ On success tell students to open a new terminal and run the branded
 1. **Prototype on macOS.** Generate a local Bash installer for each edition
    and test against the macOS tarballs with stubbed prerequisites. Confirm
    Bash 3.2 compatibility, interactive input and correct brand selection.
-2. **Complete platform support.** Add Linux selection and PowerShell
-   generation. Exercise both editions in automated tests with disposable
-   homes. Verify archive selection and matching digests, compare Unix
-   tarball contents and modes with the corresponding ZIP, and test
+2. **Complete platform support.** Add Linux selection and exercise
+   multiple editions in automated tests with disposable
+   homes. Verify archive selection and matching digests, check Unix
+   tarball contents and executable modes, and test
    extraction failures. Use stub downloaders to cover interrupted downloads,
    HTTP errors,
    bad hashes, mixed releases, paths with spaces, cancellation, bootstrap
@@ -143,7 +145,7 @@ On success tell students to open a new terminal and run the branded
 ## macOS permission and security warning checks
 
 Changing archive formats alone cannot guarantee a warning-free install.
-Test Hatch Code and BHCC Code separately on clean macOS accounts with
+Test Hatch Code and Campus Code separately on clean macOS accounts with
 default security settings for each supported macOS version and architecture.
 
 1. Run the exact HTTPS staging command in Terminal with Git and VS Code

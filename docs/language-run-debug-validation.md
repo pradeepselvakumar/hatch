@@ -2,7 +2,22 @@
 
 # Language run and debug validation
 
-BHCC Code Windows one-line preview — live package download, SHA-256,
+Secondary sidebar default verified in the rebuilt Windows ZIP and both Unix
+tarballs. Profile tests cover the hidden default and an explicit visibility
+override. First-open layout has not been checked in a live editor.
+
+Unix one-command installer — Git Bash on Windows verified both generated
+tarballs with local curl fixtures and simulated Darwin/Linux on x86-64 and
+ARM64. A stub bootstrap verified terminal input, cancellation, failure
+propagation and cleanup. Native macOS permission prompts, Gatekeeper, first
+launch, upgrade and Run/F5 remain untested, as do native Linux installs.
+
+The generic release builder produced all three archives for the default
+and a branded edition. Both standalone scripts passed Windows PowerShell
+`-VerifyOnly`. Tests compare the embedded ZIP and digest with the build
+output and exercise cross-edition refusal with a disposable home.
+
+Branded Windows one-line preview — live package download, SHA-256,
 extraction and branding checks passed in Windows PowerShell. The bootstrap
 handoff passed with a stub. Interactive installation, upgrade and editor
 Run/F5 through this entry point remain pending.
@@ -43,7 +58,7 @@ extensions' own runtime or compiler settings. The clean-folder editor
 Run/Ctrl+F5 and F5 checks remain pending manual validation for JavaScript,
 TypeScript, Python, C/C++, and Java.
 
-2026-12-10 Windows PowerShell shortcut: the disposable BHCC Code launcher
+2026-12-10 Windows PowerShell shortcut: the disposable branded launcher
 test confirmed that startup rereads the settings source, reapplies enforced
 settings, and passes the enabled JavaScript runtime directory first on the
 stub editor's PATH. A Windows window-event probe saw a console show event
@@ -57,7 +72,7 @@ handling with a stub editor. Windows, macOS, and Linux branded archives build.
 Real-editor settings refresh and Run/F5 were not exercised for this change.
 
 2026-10-22 base extension: `impleta.vcr` is now included in the base manifest
-and rebuilt local Windows/macOS/Linux BHCCCode archives. Automated packaged
+and rebuilt local Windows/macOS/Linux branded archives. Automated packaged
 setup checks verify the install request using a stub editor. Real Marketplace
 installation, extension activation, and applicable Run/F5 checks remain
 PENDING on all platforms. No installed user profile was modified.

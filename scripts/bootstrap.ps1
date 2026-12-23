@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 $BrandingPath = Join-Path $RepositoryRoot 'cli\branding.json'
 if (-not (Test-Path -LiteralPath $BrandingPath)) { throw 'The extracted installer is missing cli\branding.json.' }
-$Branding = Get-Content -LiteralPath $BrandingPath -Raw | ConvertFrom-Json
+$Branding = Get-Content -LiteralPath $BrandingPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $ProductName = [string]$Branding.productName
 $CommandName = [string]$Branding.commandName
 $IconRelativePath = if ($null -eq $Branding.iconPath) { $null } else { [string]$Branding.iconPath }

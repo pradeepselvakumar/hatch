@@ -41,9 +41,11 @@ test('preserves user settings across launch, setup, and extension operations', a
     const settingsPath = join(home, 'vscode', 'user-data', 'User', 'settings.json');
     const initial = JSON.parse(await readFile(settingsPath, 'utf8'));
     assert.equal(initial['workbench.colorTheme'], 'Default Dark Modern');
+    assert.equal(initial['workbench.secondarySideBar.defaultVisibility'], 'hidden');
     await writeFile(settingsPath, `{
       // Theme selected in the editor
       "workbench.colorTheme": "GitHub Dark",
+      "workbench.secondarySideBar.defaultVisibility": "visible",
       "editor.fontSize": 17,
       "editor.formatOnSave": false,
       "[python]": { "editor.tabSize": 4, },
@@ -58,6 +60,7 @@ test('preserves user settings across launch, setup, and extension operations', a
       assert.equal(result.status, 0, result.stderr);
       const saved = JSON.parse(await readFile(settingsPath, 'utf8'));
       assert.equal(saved['workbench.colorTheme'], 'GitHub Dark');
+      assert.equal(saved['workbench.secondarySideBar.defaultVisibility'], 'visible');
       assert.equal(saved['editor.fontSize'], 17);
       assert.equal(saved['editor.formatOnSave'], false);
       assert.deepEqual(saved['[python]'], { 'editor.tabSize': 4 });
@@ -567,7 +570,7 @@ test('removes branded desktop shortcuts including a macOS app bundle', async () 
 
 test('builds a branded release with a renamed command, packaged icon, and installation readme', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-branded-release-'));
-  const archive = join(repositoryRoot, 'release', 'dist', 'Campus-Code-Test-Linux.zip');
+  const archive = join(repositoryRoot, 'release', 'dist', 'Campus-Code-Test-Linux.tar.gz');
   const readme = join(repositoryRoot, 'release', 'dist', 'Campus-Code-Test-README.md');
   try {
     const wrongIconType = spawnSync(process.execPath, [
@@ -670,9 +673,10 @@ test('builds a branded release with a renamed command, packaged icon, and instal
     assert.match(instructions, /installs the editor extensions configured by the release maintainer/);
     assert.match(instructions, /Campus-Code-Test-Windows\.zip/);
     assert.match(instructions, /Install Campus Code Test\.cmd/);
-    assert.match(instructions, /Campus-Code-Test-macOS\.zip/);
+    assert.match(instructions, /Campus-Code-Test-macOS\.tar\.gz/);
     assert.match(instructions, /Install Campus Code Test\.command/);
-    assert.match(instructions, /Campus-Code-Test-Linux\.zip/);
+    assert.match(instructions, /Campus-Code-Test-Linux\.tar\.gz/);
+    assert.doesNotMatch(instructions, /-(macOS|Linux)\.zip/);
     assert.match(instructions, /Install Campus Code Test\.desktop/);
     assert.match(instructions, /Press Enter to accept the default JavaScript\/TypeScript support/);
     assert.match(instructions, /^    campus-code$/m);
@@ -723,8 +727,8 @@ hatch_home="$HOME/state"
 node_bin="$2"
 npm_prefix="$hatch_home/npm"
 app_home="$hatch_home/app"
-product_name='BHCC & Code'
-command_name=bhcc-code
+product_name='Campus & Code'
+command_name=campus-code
 icon_relative_path=''
 uname() { printf Darwin; }
 osascript() { printf '%s/Desktop/' "$HOME"; }
@@ -757,10 +761,10 @@ printf '%s\\n' "$expected"
 `);
     const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/'), dirname(process.execPath).replace(/\\/g, '/')], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    const plist = await readFile(join(temporary, 'Desktop', 'BHCC & Code.app', 'Contents', 'Info.plist'), 'utf8');
-    assert.match(plist, /<key>CFBundleDisplayName<\/key><string>BHCC &amp; Code<\/string>/);
+    const plist = await readFile(join(temporary, 'Desktop', 'Campus & Code.app', 'Contents', 'Info.plist'), 'utf8');
+    assert.match(plist, /<key>CFBundleDisplayName<\/key><string>Campus &amp; Code<\/string>/);
     assert.match(plist, /<key>LSUIElement<\/key><true\/>/);
-    const desktop = await readFile(join(temporary, 'Desktop', 'BHCC & Code.desktop'), 'utf8');
+    const desktop = await readFile(join(temporary, 'Desktop', 'Campus & Code.desktop'), 'utf8');
     const exec = desktop.match(/^Exec=(.*)$/m)[1];
     const [executable, ...args] = [...exec.matchAll(/"((?:\\.|[^"\\])*)"/g)]
       .map(([, value]) => value.replace(/\\\\/g, '\\').replace(/\\(["`$\\])/g, '$1').replace(/%%/g, '%'));
@@ -879,9 +883,11 @@ test('builds all three operating-system archives when target is omitted', async 
   const dist = join(repositoryRoot, 'release', 'dist');
   const outputs = [
     join(dist, 'All-Targets-Test-Windows.zip'),
-    join(dist, 'All-Targets-Test-macOS.zip'),
-    join(dist, 'All-Targets-Test-Linux.zip'),
     join(dist, 'All-Targets-Test-README.md'),
+    join(dist, 'All-Targets-Test-install.ps1'),
+    join(dist, 'All-Targets-Test-install.sh'),
+    join(dist, 'All-Targets-Test-macOS.tar.gz'),
+    join(dist, 'All-Targets-Test-Linux.tar.gz'),
   ];
   try {
     const iconWithoutTarget = spawnSync(process.execPath, [
@@ -899,17 +905,34 @@ test('builds all three operating-system archives when target is omitted', async 
     ], { cwd: repositoryRoot, encoding: 'utf8' });
     assert.equal(built.status, 0, built.stderr);
     for (const output of outputs) await stat(output);
-    for (const archive of outputs.filter(output => /-(macOS|Linux)\.zip$/.test(output))) {
-      for (const script of ['scripts/bootstrap.sh', 'cli/bin/all-targets-test.js']) {
+    const zip = await readFile(join(dist, 'All-Targets-Test-Windows.zip'));
+    const installer = await readFile(join(dist, 'All-Targets-Test-install.ps1'), 'utf8');
+    assert.ok(installer.includes(`$embedded = '${zip.toString('base64')}'`));
+    assert.ok(installer.includes(`$sha256 = '${createHash('sha256').update(zip).digest('hex')}'`));
+    assert.match(await readFile(join(dist, 'All-Targets-Test-README.md'), 'utf8'), /All-Targets-Test-install\.ps1/);
+    if (process.platform === 'win32') {
+      // Discover Windows PowerShell modules independently of the parent pwsh session.
+      const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'psmodulepath'));
+      const verified = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', join(dist, 'All-Targets-Test-install.ps1'), '-VerifyOnly'], { encoding: 'utf8', env });
+      assert.equal(verified.status, 0, verified.stderr);
+      assert.match(verified.stdout, /Verified All Targets Test Windows package/);
+    }
+    for (const archive of outputs.filter(output => output.endsWith('.tar.gz'))) {
+      await assert.rejects(stat(archive.replace(/\.tar\.gz$/, '.zip')), { code: 'ENOENT' });
+      const launcher = archive.endsWith('-macOS.tar.gz') ? 'command' : 'desktop';
+      for (const script of ['scripts/bootstrap.sh', 'cli/bin/all-targets-test.js', `Install All Targets Test.${launcher}`]) {
         const extracted = spawnSync('tar', ['-xOf', archive, script], { encoding: 'utf8' });
         assert.equal(extracted.status, 0, extracted.stderr);
-        assert.ok(extracted.stdout.startsWith('#!'), script);
+        assert.ok(extracted.stdout.startsWith(script.endsWith('.desktop') ? '[Desktop Entry]' : '#!'), script);
         assert.ok(!extracted.stdout.includes('\r'), `${archive}: ${script} must use LF`);
+        const mode = spawnSync('tar', ['-tvf', archive, script], { encoding: 'utf8' });
+        assert.match(mode.stdout, /^-rwxr-xr-x/);
       }
     }
     assert.match(built.stdout, /All-Targets-Test-Windows\.zip/);
-    assert.match(built.stdout, /All-Targets-Test-macOS\.zip/);
-    assert.match(built.stdout, /All-Targets-Test-Linux\.zip/);
+    assert.match(built.stdout, /All-Targets-Test-macOS\.tar\.gz/);
+    assert.match(built.stdout, /All-Targets-Test-Linux\.tar\.gz/);
     assert.equal((built.stdout.match(/All-Targets-Test-README\.md/g) || []).length, 1);
   } finally {
     for (const output of outputs) await rm(output, { force: true });
@@ -1372,10 +1395,10 @@ test('Windows installer configures private runtimes and a direct branded editor 
     await cp(resolve(here, '../lib'), join(app, 'cli', 'lib'), { recursive: true });
     await cp(join(repositoryRoot, 'vscode-profile'), join(app, 'vscode-profile'), { recursive: true });
     await mkdir(join(app, 'cli', 'bin'));
-    await cp(cli, join(app, 'cli', 'bin', 'bhcc-code.js'));
+    await cp(cli, join(app, 'cli', 'bin', 'campus-code.js'));
     await writeFile(join(app, 'cli', 'package.json'), '{"type":"module"}');
     await writeFile(join(app, 'cli', 'branding.json'), JSON.stringify({
-      productName: 'BHCC Code', commandName: 'bhcc-code', settingsSource: source,
+      productName: 'Campus Code', commandName: 'campus-code', settingsSource: source,
     }));
     await mkdir(dirname(settings), { recursive: true });
     await writeFile(settings, '{"editor.fontSize":16,"chat.disableAIFeatures":false,"terminal.integrated.env.windows":{"HATCH_TEST":"preserved"}}');
@@ -1404,7 +1427,7 @@ test('Windows installer configures private runtimes and a direct branded editor 
     await writeFile(fakeCodeExe, '');
     await writeFile(shortcutPs, '');
     await writeFile(legacyLauncher, '');
-    const setup = spawnSync(process.execPath, [join(app, 'cli', 'bin', 'bhcc-code.js'), 'setup'], {
+    const setup = spawnSync(process.execPath, [join(app, 'cli', 'bin', 'campus-code.js'), 'setup'], {
       encoding: 'utf8', env: { ...process.env, HATCH_HOME: home, HATCH_CODE_BIN: code },
     });
     assert.equal(setup.status, 0, setup.stdout + setup.stderr);
@@ -1417,7 +1440,7 @@ if ($errors) { throw ($errors | Out-String) }
 $definition = $ast.Find({ param($item) $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq 'New-HatchDesktopShortcut' }, $true)
 Invoke-Expression $definition.Extent.Text
 $HatchHome = $env:HATCH_TEST_HOME
-$ProductName = 'BHCC Code'
+$ProductName = 'Campus Code'
   $wait = $ast.Find({ param($item) $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq 'Wait-HatchEditor' }, $true)
   Invoke-Expression $wait.Extent.Text
   $script:checks = 0
@@ -1440,7 +1463,7 @@ $UserCodeBin = Join-Path (Split-Path -Parent $env:HATCH_TEST_CODE_EXE) 'bin'
 $IconRelativePath = $null
 New-HatchDesktopShortcut $env:HATCH_TEST_DESKTOP
 $shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut((Join-Path $env:HATCH_TEST_DESKTOP 'BHCC Code.lnk'))
+$shortcut = $shell.CreateShortcut((Join-Path $env:HATCH_TEST_DESKTOP 'Campus Code.lnk'))
 if ($shortcut.TargetPath -ne $env:HATCH_TEST_CODE_EXE -or $shortcut.WindowStyle -ne 1) { throw 'Expected a direct VS Code shortcut' }
 $expected = '--user-data-dir "{0}" --extensions-dir "{1}" --disable-extension github.copilot --disable-extension github.copilot-chat' -f (Join-Path $HatchHome 'vscode/user-data'), (Join-Path $HatchHome 'vscode/extensions')
 if ($shortcut.Arguments -ne $expected.Replace('/', '\\')) { throw $shortcut.Arguments }
