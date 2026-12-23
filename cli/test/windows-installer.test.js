@@ -19,6 +19,7 @@ test('Windows installer verifies before bootstrap and protects other editions',
         $source = $source.Replace('[Environment]::GetFolderPath(''DesktopDirectory''), $HOME', '$PWD.Path')
         New-Item -ItemType Directory payload/cli,payload/scripts,downloads | Out-Null
         $env:TEMP = (Resolve-Path downloads).Path
+        $env:TMP = $env:TEMP
         '{"productName":"Campus Code","commandName":"learn-cli"}' | Set-Content payload/cli/branding.json
         'Set-Content -LiteralPath "$env:HATCH_HOME.marker" -Value ran; exit $env:STUB_EXIT' | Set-Content payload/scripts/bootstrap.ps1
         Compress-Archive payload/* fixture.zip
@@ -36,7 +37,7 @@ test('Windows installer verifies before bootstrap and protects other editions',
         $bootstrap = Get-Content -Raw (Join-Path (Split-Path $env:INSTALLER) '../scripts/bootstrap.ps1')
         $bootstrap = $bootstrap.Replace('[Environment]::GetFolderPath(''DesktopDirectory''), $HOME', '$PWD.Path')
         $head = $bootstrap.Substring(0, $bootstrap.IndexOf('$RepositoryRoot ='))
-        $tail = $bootstrap.Substring($bootstrap.LastIndexOf("} catch {"))
+        $tail = $bootstrap.Substring($bootstrap.LastIndexOf([string][char]10 + '} catch {'))
         $bootstrap = $head +
           'Invoke-InstallerTool cmd.exe @("/d", "/c", "echo [HATCH_PROMPT]Selection [1]: & echo answer& echo Installing extensions...& echo First installed& echo Installing extensions...& echo Second installed& echo simulated error 1>&2 & exit /b 7") -LanguageSetup' +
           $tail
@@ -44,12 +45,19 @@ test('Windows installer verifies before bootstrap and protects other editions',
         if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'simulated error')) { throw 'Missing native stderr' }
         if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'exit code 7')) { throw 'Missing bootstrap failure' }
         $before = @(Get-ChildItem -Filter 'Hatch-Code-Install-*.log').Count
-        & ([scriptblock]::Create($head + 'Write-Host "Clean setup"' + $tail))
+        $checkTemp = {
+          if (!$installLog -or !(Test-Path -LiteralPath $installLog) -or (Split-Path $installLog) -ne $env:TEMP) {
+            throw 'Expected an active transcript in TEMP'
+          }
+          if (@(Get-ChildItem -Filter 'Hatch-Code-Install-*.log').Count -ne $before) { throw 'Premature Desktop log' }
+        }
+        & ([scriptblock]::Create($head + '& $checkTemp; Write-Host "Clean setup"' + $tail))
         try { & ([scriptblock]::Create($head + 'throw "Setup cancelled."' + $tail)) }
         catch { if ($_.Exception.Message -ne 'Setup cancelled.') { throw } }
         if (@(Get-ChildItem -Filter 'Hatch-Code-Install-*.log').Count -ne $before) { throw 'Clean or cancelled setup kept a log' }
         & ([scriptblock]::Create($head + 'Invoke-InstallerTool cmd.exe @("/c", "echo partial setup & exit /b 2") -LanguageSetup' + $tail))
         if (!(Select-String -Path Hatch-Code-Install-*.log -Pattern 'partial setup')) { throw 'Missing partial setup log' }
+        if (Get-ChildItem downloads -Filter 'hatch-log-*') { throw 'Temporary transcript remains' }
         $installer = [scriptblock]::Create($source.Replace('@ZIP_SHA256@', $digest))
         $answer = 'n'
         & $installer
@@ -74,7 +82,8 @@ test('Windows installer verifies before bootstrap and protects other editions',
       assert.match(result.stdout, /email the installation log to your instructor/);
       assert.match(result.stdout, /Selection \[1\]: answer/);
       assert.equal(result.stdout.match(/Installing extensions\.\.\./g)?.length, 1);
-      assert.match(result.stdout, /First installed\r?\nSecond installed/);
+      // Native stderr can arrive between the two stdout lines.
+      assert.match(result.stdout, /First installed[\s\S]*Second installed/);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

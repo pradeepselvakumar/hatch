@@ -11,8 +11,11 @@ branded desktop shortcut. Only retained logs get instructor email guidance.
 The standalone installers no longer suggest running doctor after setup.
 
 Installer logs use the release filename prefix (e.g. BHCC-Code-Install-*.log)
-even before package verification. Timestamped logs go on the Desktop
-with a home folder fallback. Unix releases embed scripts/install-log.sh in
+even before package verification. Active transcripts stay in system temp
+storage. Failures and partial setups move the log to the Desktop or home
+folder without overwriting an existing file. If both moves fail, the
+installer prints the temporary path. Windows pre-bootstrap errors write
+a diagnostic only after failure. Unix releases embed scripts/install-log.sh in
 the download script and include it for manual setup. Windows uses a setup
 transcript and a separate error log for failures before bootstrap. Verify-only
 does not start logging. HATCH_INSTALL_TERMINAL preserves interactive CLI

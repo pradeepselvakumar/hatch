@@ -24,13 +24,14 @@ toolchains managed under the user's Hatch installation.
 
 ## Installation
 
-Setup deletes the current log after a clean installation or cancellation.
-If installation fails or extension or language problems remain, setup keeps
-the log and shows its location. **Email that log to your instructor.**
+Setup writes its log in the system temporary folder and deletes it after
+a clean installation or cancellation. If setup fails or leaves unresolved
+extension or language problems, it moves the log to your Desktop and shows
+its location. **Email that log to your instructor.**
 The filename matches your edition, such as
 `Hatch-Code-Install-*.log` or `BHCC-Code-Install-*.log`.
-Look on your Desktop or use the full path shown
-in the installer. If the Desktop is unavailable, check your home folder.
+If the Desktop is unavailable, setup tries your home folder. If neither
+location works, use the temporary path shown by the installer.
 Review the file before attaching it. It can include your username, local
 paths and download URLs. Hatch does not send the log automatically.
 

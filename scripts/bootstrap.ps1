@@ -10,16 +10,14 @@ $ErrorActionPreference = 'Stop'
 $logPrefix = 'Hatch-Code'
 $installLog = $null
 $installIssues = @{ KeepLog = $false }
-foreach ($folder in @([Environment]::GetFolderPath('DesktopDirectory'), $HOME)) {
-  if (!$folder) { continue }
-  try {
-    $file = Join-Path $folder ($logPrefix + ("-Install-{0:yyyyMMdd-HHmmss-fff}-$PID.log" -f (Get-Date)))
-    Start-Transcript -LiteralPath $file -NoClobber | Out-Null
-    $installLog = $file
-    break
-  } catch { continue }
+try {
+  $logName = $logPrefix + ("-Install-{0:yyyyMMdd-HHmmss-fff}-$PID.log" -f (Get-Date))
+  $file = Join-Path ([IO.Path]::GetTempPath()) ("hatch-log-" + [guid]::NewGuid() + ".log")
+  Start-Transcript -LiteralPath $file -NoClobber | Out-Null
+  $installLog = $file
+} catch {
+  Write-Warning 'Cannot save the installation log. Please save any terminal errors.'
 }
-if (!$installLog) { Write-Warning 'Cannot save the installation log. Please save any terminal errors.' }
 
 # Windows PowerShell transcripts omit native output sent directly to the console.
 function Invoke-InstallerTool($tool, [string[]]$arguments, [switch]$LanguageSetup) {
@@ -234,6 +232,15 @@ Write-Host "Double-click the $ProductName shortcut on your Desktop to get starte
   if ($installLog) {
     Stop-Transcript -ErrorAction SilentlyContinue | Out-Null
     if ($installIssues.KeepLog) {
+      foreach ($folder in @([Environment]::GetFolderPath('DesktopDirectory'), $HOME)) {
+        if (!$folder) { continue }
+        try {
+          $destination = Join-Path $folder $logName
+          [IO.File]::Move($installLog, $destination)
+          $installLog = $destination
+          break
+        } catch { continue }
+      }
       Write-Host "Please email the installation log to your instructor."
       Write-Host "Review the log for private information before attaching it."
       Write-Host $installLog

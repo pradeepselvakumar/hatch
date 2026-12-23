@@ -26,7 +26,14 @@ test('Unix installer selects and verifies the archive, preserves stdin and clean
     await writeFile(join(root, name), '{}');
   }
   for (const os of ['macOS', 'Linux']) {
-    await writeFile(join(root, 'scripts/bootstrap.sh'), `read -r choice\necho "BOOT ${os} $choice"\nif [[ $MODE == partial ]]; then echo partial >&5; fi\nexit "$STUB_EXIT"\n`);
+    await writeFile(join(root, 'scripts/bootstrap.sh'), `
+      read -r choice
+      compgen -G "$TMPDIR/hatch-log.*/Demo-Install-*.log" >/dev/null || exit 81
+      if [[ -z "$MODE" ]] && compgen -G "$HOME/Desktop/*.log" >/dev/null; then exit 82; fi
+      echo "BOOT ${os} $choice"
+      if [[ $MODE == partial ]]; then echo partial >&5; fi
+      exit "$STUB_EXIT"
+    `);
     await createTarball(root, files.map(name => join(root, name)), new Set(['scripts/bootstrap.sh']),
       join(root, 'Demo-' + os + '.tar.gz'));
   }
