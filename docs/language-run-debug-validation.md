@@ -357,3 +357,12 @@ VSIX URLs, rejects insecure or disabled-list URLs, and that repeated
 `--extension-url` arguments are de-duplicated in the staged archive manifest.
 The source manifest remains unchanged. The no-target build path produced all
 three OS archives with both requested URLs present in each staged manifest.
+## macOS GCC task lookup from Finder
+
+Automated checks on Windows passed for both Homebrew prefixes and a generated
+desktop launcher with a minimal PATH, including C++ removal. Native Intel and
+Apple Silicon checks are **pending**. On each Mac, quit the isolated editor,
+install the updated package with all languages, launch from Finder, and run
+an existing process task using `g++-15 -std=c++23 -g` without editing the
+workspace. Verify compilation, Run, Ctrl+F5 and F5 at a breakpoint. Repeat
+from the CLI after quitting the editor and record the compiler version.

@@ -2,6 +2,12 @@
 
 # Developer Handoff: Hatch Code
 
+The macOS desktop app now checks the enabled language list at launch and
+prepends the private GCC wrapper directory to the editor process PATH for
+C++ tasks. Reinstall to regenerate existing app bundles. Discovery also
+checks linked Homebrew binaries under both standard prefixes. All 48 CLI
+tests passed on Windows. Native macOS task and Run/F5 checks remain pending.
+
 The bundled profile defaults `workbench.secondarySideBar.defaultVisibility`
 to `hidden`. Explicit preferences and saved workspace layouts are preserved.
 

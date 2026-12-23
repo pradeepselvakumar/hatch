@@ -222,7 +222,13 @@ create_desktop_shortcut() {
       fi
       display_name="$("$node_bin/node" -e 'process.stdout.write(process.argv[1].replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"))' "$product_name")"
       {
-        printf '#!/bin/bash\nexec'
+        # Process tasks resolve executables before an interactive shell starts.
+        # Read the current selection because removing C++ preserves its wrappers.
+        printf '#!/bin/bash\n'
+        printf 'cpp_bin=%q\n' "$hatch_home/toolchains/cpp/macos-gcc15/bin"
+        printf 'if [[ -x "$cpp_bin/g++-15" ]] && %q -e %q < %q; then\n' \
+          "$node_bin/node" 'const {enabled} = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(Array.isArray(enabled) && enabled.includes("cpp") ? 0 : 1)' "$hatch_home/config/languages.json"
+        printf '  export PATH="$cpp_bin:$PATH"\nfi\nexec'
         printf ' %q' "$code_bin" "${editor_args[@]}"
         printf ' "$@"\n'
       } > "$executable"

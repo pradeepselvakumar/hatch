@@ -180,6 +180,23 @@ test('HTTPS settings refresh uses an ETag and retains validated settings on fail
   }
 });
 
+test('macOS C++ finds GCC 15 in both Homebrew prefixes outside the shell PATH', () => {
+  for (const prefix of ['/usr/local', '/opt/homebrew']) {
+    for (const directory of ['bin', 'opt/gcc@15/bin']) {
+      const compiler = prefix + '/' + directory + '/g++-15';
+      const cpp = new MacosCpp('test-home', {
+        exists: file => file === compiler,
+        run: (file, args) => {
+          assert.equal(file, compiler);
+          assert.deepEqual(args, ['-dumpfullversion']);
+          return { status: 0, stdout: '15.1.0\n' };
+        },
+      });
+      assert.equal(cpp.compiler(), compiler);
+    }
+  }
+});
+
 test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and reports failures', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-cpp home-'));
   try {
@@ -746,6 +763,18 @@ test ! -e "$HOME/Desktop/$product_name.command"
 test -x "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher"
 expected="$(printf '%s\\n' --user-data-dir "$hatch_home/vscode/user-data" --extensions-dir "$hatch_home/vscode/extensions" --disable-extension github.copilot --disable-extension github.copilot-chat 'folder with spaces')"
 test "$(env -u HATCH_CODE_BIN PATH=/usr/bin:/bin "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher" 'folder with spaces')" = "$expected"
+# Simulate a process task before any login shell has initialized PATH.
+cpp_bin="$hatch_home/toolchains/cpp/macos-gcc15/bin"
+mkdir -p "$cpp_bin" "$hatch_home/config"
+printf '#!/bin/bash\\ncommand -v g++-15 || echo missing\\n' > "$HOME/editor location/code"
+printf '#!/bin/bash\\nexit 0\\n' > "$cpp_bin/g++-15"
+chmod +x "$cpp_bin/g++-15"
+finder_launch() { env PATH=/usr/bin:/bin "$HOME/Desktop/$product_name.app/Contents/MacOS/launcher"; }
+printf '{"enabled":["javascript","cpp"]}' > "$hatch_home/config/languages.json"
+test "$(finder_launch)" = "$cpp_bin/g++-15"
+printf '{"enabled":["javascript"]}' > "$hatch_home/config/languages.json"
+test "$(finder_launch)" = missing
+printf '#!/bin/bash\\nprintf "%%s\\\\n" "$@"\\n' > "$HOME/editor location/code"
 printf '#!/bin/bash\\nprintf override\\n' > "$HOME/editor location/override"
 chmod +x "$HOME/editor location/override"
 test "$(env PATH=/usr/bin:/bin HATCH_CODE_BIN="$HOME/editor location/override" "$hatch_home/bin/$command_name")" = 'Hatch CLI: override'

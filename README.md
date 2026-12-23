@@ -355,7 +355,11 @@ The bundled packs currently provide:
 - C/C++: `g++` plus GDB or LLDB. Windows x64 can use managed GCC 16.1 and GDB
   from WinLibs. macOS reuses `g++-15` or installs Homebrew's `gcc@15` formula
   when C++ is selected. Private compiler launchers and the editor compiler
-  setting select GCC 15. LLDB is required for debugging; install Apple's
+  setting select GCC 15. The macOS desktop app adds the private compiler
+  directory to VS Code's PATH when C++ is enabled, so process tasks can use
+  `g++-15` on Intel and Apple Silicon. To update an older shortcut, quit
+  the isolated editor completely, rerun the updated installer with C++
+  selected, and reopen the desktop app. LLDB is required for debugging; install Apple's
   Command Line Tools if needed. Linux and Windows ARM64 require existing tools. Use
   `-std=c++23` for C++23 or `-std=c++26` for GCC's experimental C++26 mode.
 - Java: Red Hat Java language support, the VS Code Java debugger, and managed

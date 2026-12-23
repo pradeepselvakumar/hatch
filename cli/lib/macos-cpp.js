@@ -15,6 +15,7 @@ export class MacosCpp {
     const candidates = [
       ...String(process.env.PATH || '').split(delimiter).filter(Boolean).map(dir => join(dir, 'g++-15')),
       '/opt/homebrew/opt/gcc@15/bin/g++-15', '/usr/local/opt/gcc@15/bin/g++-15',
+      '/opt/homebrew/bin/g++-15', '/usr/local/bin/g++-15',
     ];
     return candidates.find(file => {
       if (!this.exists(file)) return false;
