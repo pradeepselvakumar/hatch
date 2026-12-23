@@ -1,0 +1,57 @@
+# Generated from the Windows release archive. No checkout required.
+[CmdletBinding()]
+param([switch]$VerifyOnly)
+
+& {
+    $ErrorActionPreference = 'Stop'
+    if ($env:OS -ne 'Windows_NT') { throw 'Run this installer in Windows PowerShell.' }
+    $embedded = '@ZIP_BASE64@'
+    $sha256 = '@ZIP_SHA256@'
+    $root = if ($env:HATCH_HOME) { $env:HATCH_HOME } else { Join-Path $HOME '.hatch' }
+    if ($root -notmatch '^(?:[A-Za-z]:[\\/]|\\\\)') { throw 'Use an absolute HATCH_HOME path.' }
+
+    function Read-Branding($app) {
+        $file = Join-Path $app 'cli\branding.json'
+        if (Test-Path -LiteralPath $file -PathType Leaf) {
+            $brand = Get-Content -Raw -Encoding UTF8 -LiteralPath $file | ConvertFrom-Json
+            if ($brand.productName -and $brand.commandName) { return $brand }
+        }
+        throw "Cannot confirm ownership of $app. Stopping to protect existing files."
+    }
+
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ("hatch-install-" + [guid]::NewGuid())
+    New-Item -ItemType Directory -Path $temp | Out-Null
+    try {
+        $zip = Join-Path $temp 'windows.zip'
+        $payload = Join-Path $temp 'package'
+        [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($embedded))
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
+            throw 'Windows package failed SHA-256 verification. Setup was not started.'
+        }
+        Expand-Archive -LiteralPath $zip -DestinationPath $payload
+        $brand = Read-Branding $payload
+        $product = $brand.productName
+        $command = $brand.commandName
+        $bootstrap = Join-Path $payload 'scripts\bootstrap.ps1'
+        if (!(Test-Path -LiteralPath $bootstrap -PathType Leaf)) { throw 'Missing Windows bootstrap.' }
+        if ($VerifyOnly) { Write-Host "Verified $product Windows package. No installation performed."; return }
+
+        $app = Join-Path $root 'app'
+        if (Test-Path -LiteralPath $app) {
+            $current = Read-Branding $app
+            if ($current.productName -cne $product -or $current.commandName -cne $command) {
+                throw "Another edition owns $app. Stopping to protect existing files."
+            }
+        }
+        Write-Host "Install or update $product in $root for this Windows user."
+        Write-Host 'Setup may install Node.js, Git, VS Code and extensions, update PATH and create a desktop shortcut.'
+        if ((Read-Host 'Continue? [Y/n]') -notin @('', 'y', 'yes')) { Write-Host 'Cancelled.'; return }
+
+        # Match the packaged bootstrap.cmd without its final pause.
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $bootstrap
+        if ($LASTEXITCODE -ne 0) { throw "$product setup failed (exit $LASTEXITCODE)." }
+        Write-Host "Open a new terminal and run $command.cmd doctor."
+    } finally {
+        Remove-Item -LiteralPath $temp -Recurse -Force
+    }
+}

@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 import { constants } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { copyFile, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeSettingsSource } from '../cli/lib/settings-source.js';
+import { createTarball, createUnixInstaller, downloadBase } from './unix-release.mjs';
 
 const targetNames = new Map([
   ['windows', 'Windows'],
   ['macos', 'macOS'],
   ['linux', 'Linux'],
 ]);
-const valueOptions = new Set(['--target', '--name', '--command', '--icon', '--extension-url', '--settings-source']);
+const valueOptions = new Set(['--target', '--name', '--command', '--icon', '--extension-url', '--settings-source', '--download-base-url']);
 const flagOptions = new Set(['--readme']);
 
 for (let index = 2; index < process.argv.length; index += 1) {
@@ -61,7 +63,7 @@ function commandFromProductName(productName) {
   return productName.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
-function installationReadme(productName, productFileName, commandName) {
+function installationReadme(productName, productFileName, commandName, windowsInstaller) {
   return `# ${productName} Installation Guide
 
 ## What is ${productName}?
@@ -74,11 +76,17 @@ take ownership of or rewrite those projects merely because you open them.
 
 ## Installation
 
-Choose the ZIP for your operating system, download it, and extract the entire
+Choose the archive for your operating system, download it, and extract the entire
 archive before running the installer. Setup requires internet access and
 installs the editor extensions configured by the release maintainer.
 
 ## Windows
+${windowsInstaller ? `
+For a standalone installation, download ${productFileName}-install.ps1 from your
+release provider and run it in PowerShell. The script includes the Windows ZIP.
+
+Alternatively, install from the ZIP:
+` : ''}
 
 1. Download ${productFileName}-Windows.zip.
 2. Extract all files from the ZIP.
@@ -87,15 +95,15 @@ installs the editor extensions configured by the release maintainer.
 
 ## macOS
 
-1. Download ${productFileName}-macOS.zip.
-2. Extract all files from the ZIP.
+1. Download ${productFileName}-macOS.tar.gz.
+2. Extract the entire archive into an empty folder.
 3. Double-click "Install ${productName}.command".
 4. Keep Terminal open until setup reports that it finished.
 
 ## Linux
 
-1. Download ${productFileName}-Linux.zip.
-2. Extract all files from the ZIP.
+1. Download ${productFileName}-Linux.tar.gz.
+2. Extract the entire archive into an empty folder.
 3. Double-click "Install ${productName}.desktop".
 4. Keep the terminal open until setup reports that it finished. Some desktop
    environments may first ask you to trust or allow launching the file.
@@ -113,7 +121,7 @@ terminal:
 
     ${commandName}
 
-The downloaded ZIP and extracted installer folder can be deleted after setup
+The downloaded archive and extracted installer folder can be deleted after setup
 finishes successfully.
 `;
 }
@@ -181,7 +189,7 @@ function writeUInt32(buffer, offset, value) {
   buffer.writeUInt32LE(value >>> 0, offset);
 }
 
-async function createZip(source, destination, modeForFile) {
+async function createZip(source, destination) {
   const filePaths = await collectFiles(source);
   const localParts = [];
   const centralParts = [];
@@ -195,7 +203,7 @@ async function createZip(source, destination, modeForFile) {
     const stat = await lstat(filePath);
     const { date, time } = dosDateTime(stat.mtime);
     const crc = crc32(data);
-    const mode = modeForFile(name, stat.mode & 0o777);
+    const mode = stat.mode & 0o777;
 
     const local = Buffer.alloc(30 + nameBuffer.length);
     writeUInt32(local, 0, 0x04034b50);
@@ -248,6 +256,12 @@ async function createZip(source, destination, modeForFile) {
   await writeFile(destination, Buffer.concat([...localParts, centralDirectory, end]));
 }
 
+const here = dirname(fileURLToPath(import.meta.url));
+const distRoot = join(here, 'dist');
+const productName = optionValue('--name') || 'Hatch Code';
+const productFileName = productName.replace(/\s+/g, '-');
+const commandName = optionValue('--command') || commandFromProductName(productName);
+const base = downloadBase(optionValue('--download-base-url'));
 if (!process.argv.includes('--target')) {
   if (process.argv.includes('--icon')) throw new Error('--icon requires --target because each operating system uses a different icon format.');
   const requestedReadme = process.argv.includes('--readme');
@@ -259,12 +273,11 @@ if (!process.argv.includes('--target')) {
     if (result.error) throw result.error;
     if (result.status !== 0) process.exit(result.status || 1);
   }
+  await createUnixInstaller(distRoot, productFileName, productName, commandName, base);
   process.exit(0);
 }
 
 const target = parseTarget();
-const productName = optionValue('--name') || 'Hatch Code';
-const commandName = optionValue('--command') || commandFromProductName(productName);
 const iconArgument = optionValue('--icon');
 const settingsSourceArgument = optionValue('--settings-source');
 const settingsSource = settingsSourceArgument && normalizeSettingsSource(settingsSourceArgument);
@@ -277,13 +290,10 @@ if (iconSource) {
   const iconDetails = await lstat(iconSource).catch(() => null);
   if (!iconDetails?.isFile() || iconDetails.isSymbolicLink()) throw new Error(`Icon is not a regular file: ${iconSource}`);
 }
-const here = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(here, '..');
-const distRoot = join(here, 'dist');
-const productFileName = productName.replace(/\s+/g, '-');
 const releaseName = `${productFileName}-${targetNames.get(target)}`;
 const stagingRoot = join(distRoot, releaseName);
-const archivePath = join(distRoot, `${releaseName}.zip`);
+const archivePath = join(distRoot, releaseName + (target === 'windows' ? '.zip' : '.tar.gz'));
 const readmePath = join(distRoot, `${productFileName}-README.md`);
 const legacyReadmePath = join(distRoot, `${productFileName}-README.txt`);
 const commonReleaseFiles = [
@@ -366,22 +376,25 @@ const launchers = {
 const [launcherName, launcherContents] = launchers[target];
 await writeFile(join(stagingRoot, launcherName), launcherContents, { mode: 0o755 });
 
-const executableFiles = new Set();
-if (target === 'macos') {
-  executableFiles.add(launcherName);
-  executableFiles.add('scripts/bootstrap.sh');
+if (target === 'windows') {
+  await createZip(stagingRoot, archivePath);
+} else {
+  const executables = new Set([launcherName, 'scripts/bootstrap.sh', `cli/bin/${stagedExecutableName}`]);
+  await createTarball(stagingRoot, await collectFiles(stagingRoot), executables, archivePath);
 }
-if (target === 'linux') {
-  executableFiles.add(launcherName);
-  executableFiles.add('scripts/bootstrap.sh');
-}
-if (target !== 'windows') executableFiles.add(`cli/bin/${stagedExecutableName}`);
-
-await createZip(stagingRoot, archivePath, (name, originalMode) => executableFiles.has(name) ? 0o755 : originalMode);
 await rm(stagingRoot, { recursive: true, force: true });
 console.log(`Created ${archivePath}`);
+if (target === 'windows') {
+  const zip = await readFile(archivePath);
+  const template = await readFile(join(here, 'install-windows.ps1.template'), 'utf8');
+  const installer = template.replace('@ZIP_SHA256@', createHash('sha256').update(zip).digest('hex'))
+    .replace('@ZIP_BASE64@', zip.toString('base64'));
+  const installerPath = join(distRoot, `${productFileName}-install.ps1`);
+  await writeFile(installerPath, installer);
+  console.log(`Created ${installerPath}`);
+}
 if (generateReadme) {
   await rm(legacyReadmePath, { force: true });
-  await writeFile(readmePath, installationReadme(productName, productFileName, commandName));
+  await writeFile(readmePath, installationReadme(productName, productFileName, commandName, target === 'windows'));
   console.log(`Created ${readmePath}`);
 }
