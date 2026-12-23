@@ -103,11 +103,16 @@ shell entry. Other shells require adding this directory to PATH manually.
 
 On macOS, setup reuses VS Code from `/Applications` or `~/Applications` even
 when `code` is not on PATH. Homebrew is required when Git, VS Code, or the
-selected C++ pack's GCC 15 needs installation. If Homebrew is missing, setup runs its official installer
-and then continues automatically. Homebrew may prompt for confirmation and an
-administrator password. Existing Homebrew installations in the standard Apple
-Silicon or Intel location are reused even when absent from PATH. Uninstalling
-Hatch leaves Homebrew installed.
+selected C++ pack's GCC 15 needs installation. Hatch checks the Mac's hardware
+even when running under Rosetta. Apple Silicon Macs use `/opt/homebrew`.
+If it is missing, setup runs the native Homebrew installer, which may ask
+for confirmation and an administrator password. An Intel copy under
+`/usr/local` is left alone.
+
+Intel Macs reuse Homebrew under `/usr/local`. The [official installer](https://github.com/Homebrew/install/blob/HEAD/install.sh)
+currently requires Apple Silicon. If an Intel Mac lacks Homebrew, ask your
+instructor or IT to provide the missing tools. Hatch accepts an existing
+GCC 15 targeting the native Mac architecture. Uninstall preserves Homebrew.
 
 Windows setup asks you to save your work and close matching editor windows
 before updating. Setup retries failed extension installs once and reports

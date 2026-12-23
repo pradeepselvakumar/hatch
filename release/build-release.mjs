@@ -318,6 +318,7 @@ const commonReleaseFiles = [
   'cli/lib/runtime-profile-settings.js',
   'cli/lib/language-manager.js',
   'cli/lib/macos-cpp.js',
+  'cli/lib/macos-homebrew.js',
   'cli/lib/language-selection.js',
   'cli/lib/uninstall.js',
   'cli/lib/shell-path.js',

@@ -3,11 +3,12 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, delimiter } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { stripVTControlCharacters } from 'node:util';
+import { MacHomebrew } from './macos-homebrew.js';
 
 // Keep download progress visible and inspect diagnostics without buffering the install log.
-function installGcc(brew, start) {
+function installGcc(homebrew, start) {
   return new Promise((resolve, reject) => {
-    const child = start(brew, ['install', 'gcc@15'], { stdio: ['inherit', 'pipe', 'pipe'] });
+    const child = homebrew.invoke(['install', 'gcc@15'], { stdio: ['inherit', 'pipe', 'pipe'] }, start);
     const issues = new Set();
     for (const [stream, target] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
       let tail = '';
@@ -27,29 +28,36 @@ function installGcc(brew, start) {
 
 // Fixed application policy, never commands supplied by a language catalog.
 export class MacosCpp {
-  constructor(hatchHome, { run = spawnSync, exists = existsSync, start = spawn } = {}) {
+  constructor(hatchHome, { run = spawnSync, exists = existsSync, start = spawn, arch } = {}) {
     this.bin = join(hatchHome, 'toolchains', 'cpp', 'macos-gcc15', 'bin');
     this.run = run;
     this.exists = exists;
     this.start = start;
+    this.arch = arch;
+  }
+
+  get homebrew() {
+    return this.nativeBrew ??= new MacHomebrew({ run: this.run, exists: this.exists, arch: this.arch });
   }
 
   compiler() {
     const candidates = [
+      this.homebrew.prefix + '/opt/gcc@15/bin/g++-15', this.homebrew.prefix + '/bin/g++-15',
       ...String(process.env.PATH || '').split(delimiter).filter(Boolean).map(dir => join(dir, 'g++-15')),
-      '/opt/homebrew/opt/gcc@15/bin/g++-15', '/usr/local/opt/gcc@15/bin/g++-15',
-      '/opt/homebrew/bin/g++-15', '/usr/local/bin/g++-15',
     ];
     return candidates.find(file => this.exists(file) && this.isGcc15(file));
   }
 
   isGcc15(file) {
     const result = this.run(file, ['-dumpfullversion'], { encoding: 'utf8' });
-    return result.status === 0 && /^15\./.test(result.stdout.trim());
+    if (result.status !== 0 || !/^15\./.test(result.stdout.trim())) return false;
+    const target = this.run(file, ['-dumpmachine'], { encoding: 'utf8' });
+    const native = this.homebrew.arch === 'arm64' ? /^(arm64|aarch64)-apple-darwin/ : /^x86_64-apple-darwin/;
+    return target.status === 0 && native.test(target.stdout.trim());
   }
 
-  brewCompiler(brew) {
-    const prefix = this.run(brew, ['--prefix', 'gcc@15'], { encoding: 'utf8' });
+  brewCompiler() {
+    const prefix = this.homebrew.invoke(['--prefix', 'gcc@15'], { encoding: 'utf8' });
     if (prefix.status !== 0 || !prefix.stdout.trim()) return;
     const candidate = join(prefix.stdout.trim(), 'bin', 'g++-15');
     if (this.isGcc15(candidate)) return candidate;
@@ -64,21 +72,11 @@ export class MacosCpp {
     if (this.ready()) return true;
     let compiler = this.compiler();
     if (!compiler) {
-      const findBrew = () => ['brew', '/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find(file =>
-        this.run(file, ['--version'], { encoding: 'utf8' }).status === 0);
-      let brew = findBrew();
-      if (!brew) {
-        console.log('Installing Homebrew for GCC 15. Homebrew may ask for confirmation and your administrator password.');
-        const download = this.run('/usr/bin/curl', ['--fail', '--silent', '--show-error', '--location', 'https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh'], { encoding: 'utf8' });
-        if (download.status !== 0 || !download.stdout) throw new Error('Could not download the Homebrew installer. Rerun add-lang cpp after checking your connection.');
-        const installed = this.run('/bin/bash', ['-c', download.stdout], { stdio: 'inherit' });
-        if (installed.status !== 0) throw new Error('Homebrew installation failed. Resolve the error above and rerun add-lang cpp.');
-        brew = findBrew();
-        if (!brew) throw new Error('Homebrew was not found after installation. Rerun setup after installing Homebrew.');
-      }
-      compiler = this.brewCompiler(brew);
+      const { brew } = this.homebrew;
+      this.homebrew.ensure();
+      compiler = this.brewCompiler();
       if (!compiler) {
-        const { status, issues } = await installGcc(brew, this.start);
+        const { status, issues } = await installGcc(this.homebrew, this.start);
         if (status !== 0) {
           const advice = ['Could not install gcc@15.'];
           if (issues.has('permissions')) advice.push(`Homebrew reported a permissions problem. Run "${brew} doctor" and ask the installation owner or IT to check write access before changing ownership.`);
@@ -87,7 +85,7 @@ export class MacosCpp {
           advice.push('Rerun the installer or retry add-lang cpp. To finish setup without C++, deselect it in the installer.');
           throw new Error(advice.join('\n'));
         }
-        compiler = this.brewCompiler(brew);
+        compiler = this.brewCompiler();
       }
       if (!compiler) throw new Error('Homebrew finished but g++-15 is unavailable. Check gcc@15 and rerun add-lang cpp.');
     }

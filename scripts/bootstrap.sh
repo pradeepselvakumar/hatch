@@ -76,36 +76,13 @@ install_user_node() {
   rm -rf "$temporary"
 }
 
-activate_macos_homebrew() {
-  local candidate
-  if command_exists brew; then return 0; fi
-  for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
-    if [ -x "$candidate" ]; then
-      local environment
-      environment="$("$candidate" shellenv bash)" || return 1
-      eval "$environment"
-      command_exists brew && return 0
-    fi
-  done
-  return 1
-}
-
-ensure_macos_homebrew() {
-  if activate_macos_homebrew; then return; fi
-  echo 'Installing Homebrew to install missing Git or VS Code. Homebrew may ask for confirmation and your administrator password.'
-  local installer
-  if ! installer="$(curl --fail --silent --show-error --location 'https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh')"; then
-    echo 'Could not download the Homebrew installer. Check your connection and rerun setup.' >&2
-    return 1
-  fi
-  if ! /bin/bash -c "$installer"; then
-    echo 'Homebrew installation failed. Resolve the error above and rerun setup.' >&2
-    return 1
-  fi
-  if ! activate_macos_homebrew; then
-    echo 'Homebrew was not found after installation. Follow the instructions at https://brew.sh and rerun setup.' >&2
-    return 1
-  fi
+install_macos_prerequisites() {
+  local prefix
+  prefix="$("$node_bin/node" "$repository_root/cli/lib/macos-homebrew.js" "$@")" || return 1
+  case "$prefix" in
+    /opt/homebrew|/usr/local) export PATH="$prefix/bin:$PATH" ;;
+    *) echo "Could not determine the native Homebrew prefix." >&2; return 1 ;;
+  esac
 }
 
 find_macos_code() {
@@ -122,13 +99,11 @@ find_macos_code() {
 
 install_macos() {
   find_macos_code
-  if git_exists && { [ -n "${HATCH_CODE_BIN:-}" ] || command_exists code; }; then
-    return
-  fi
-  ensure_macos_homebrew || return 1
-  git_exists || brew install git
-  if [ -z "${HATCH_CODE_BIN:-}" ] && ! command_exists code; then
-    brew install --cask visual-studio-code
+  local tools=()
+  git_exists || tools+=(git)
+  if [ -z "${HATCH_CODE_BIN:-}" ] && ! command_exists code; then tools+=(code); fi
+  if (( ${#tools[@]} )); then
+    install_macos_prerequisites "${tools[@]}" || return 1
     find_macos_code
   fi
 }

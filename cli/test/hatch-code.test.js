@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { LanguageManager, prependPath, commandWorks } from '../lib/language-manager.js';
 import { MacosCpp } from '../lib/macos-cpp.js';
+import { MacHomebrew, macArchitecture } from '../lib/macos-homebrew.js';
 import { configureShellPath } from '../lib/shell-path.js';
 import { SettingsSource } from '../lib/settings-source.js';
 import { runtimeProfileSettings } from '../lib/runtime-profile-settings.js';
@@ -185,9 +186,11 @@ test('macOS C++ finds GCC 15 in both Homebrew prefixes outside the shell PATH', 
     for (const directory of ['bin', 'opt/gcc@15/bin']) {
       const compiler = prefix + '/' + directory + '/g++-15';
       const cpp = new MacosCpp('test-home', {
+        arch: prefix === '/usr/local' ? 'x64' : 'arm64',
         exists: file => file === compiler,
         run: (file, args) => {
           assert.equal(file, compiler);
+          if (args[0] === '-dumpmachine') return { status: 0, stdout: prefix === '/usr/local' ? 'x86_64-apple-darwin23' : 'aarch64-apple-darwin25' };
           assert.deepEqual(args, ['-dumpfullversion']);
           return { status: 0, stdout: '15.1.0\n' };
         },
@@ -200,10 +203,11 @@ test('macOS C++ finds GCC 15 in both Homebrew prefixes outside the shell PATH', 
 test('macOS C++ reports both Homebrew failures without running repairs', async () => {
   const calls = [];
   const cpp = new MacosCpp('test-home', {
-    exists: () => false,
+    arch: 'x64',
+    exists: file => file === '/usr/local/bin/brew',
     run(command, args) {
       calls.push([command, ...args]);
-      return { status: args[0] === '--version' ? 0 : 1 };
+      return { status: args.at(-1) === '--prefix' ? 0 : 1, stdout: '/usr/local' };
     },
     start(command, args, options) {
       calls.push([command, ...args]);
@@ -215,7 +219,8 @@ test('macOS C++ reports both Homebrew failures without running repairs', async (
     },
   });
   await assert.rejects(cpp.install(), /brew doctor.*shallow clone.*brew update.*add-lang cpp/s);
-  assert.deepEqual(calls, [['brew', '--version'], ['brew', '--prefix', 'gcc@15'], ['brew', 'install', 'gcc@15']]);
+  const intel = ['/bin/bash', '-pu', '/usr/local/bin/brew'];
+  assert.deepEqual(calls, [[...intel, '--prefix'], [...intel, '--prefix', 'gcc@15'], [...intel, 'install', 'gcc@15']]);
 });
 
 test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and reports failures', async () => {
@@ -226,11 +231,13 @@ test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and re
     let ready = false;
     const compiler = join(temporary, "brew's prefix", 'bin', 'g++-15');
     const cpp = new MacosCpp(temporary, {
-      exists: () => false,
+      arch: 'arm64',
+      exists: file => file === '/opt/homebrew/bin/brew',
       run(command, args) {
         calls.push([command, ...args]);
-        if (command === 'brew' && args[0] === '--version') return { status: 0, stdout: 'Homebrew' };
-        if (command === 'brew' && args[0] === '--prefix') return { status: 0, stdout: join(temporary, "brew's prefix") };
+        if (command === '/usr/bin/arch' && args.at(-1) === '--prefix') return { status: 0, stdout: '/opt/homebrew' };
+        if (command === '/usr/bin/arch' && args.includes('--prefix')) return { status: 0, stdout: join(temporary, "brew's prefix") };
+        if (args[0] === '-dumpmachine') return { status: 0, stdout: 'aarch64-apple-darwin25' };
         if ((command === compiler && installed) || (command === join(cpp.bin, 'g++') && ready)) return { status: 0, stdout: '15.3.0\n' };
         return { status: 1, stdout: '' };
       },
@@ -241,7 +248,7 @@ test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and re
       },
     });
     await cpp.install();
-    assert.ok(calls.some(call => JSON.stringify(call) === JSON.stringify(['brew', 'install', 'gcc@15'])));
+    assert.deepEqual(calls.find(call => call.includes('install')), ['/usr/bin/arch', '-arm64', '/bin/bash', '-pu', '/opt/homebrew/bin/brew', 'install', 'gcc@15']);
     const wrapper = await readFile(join(cpp.bin, 'g++'), 'utf8');
     assert.ok(wrapper.includes("'\\''"));
     assert.ok(wrapper.endsWith(' "$@"\n'));
@@ -260,12 +267,13 @@ test('macOS C++ installs gcc@15, isolates launchers, reuses installation, and re
     assert.ok((await manager.environmentFor(['cpp'], catalog))[Object.keys(process.env).find(key => key.toLowerCase() === 'path')].startsWith(cpp.bin));
     assert.deepEqual(await manager.environmentFor([], catalog), { ...process.env });
     const failing = new MacosCpp(temporary, {
-      exists: () => false,
-      run: (command, args) => ({ status: command === 'brew' && args[0] === '--version' ? 0 : 1, stdout: '' }),
+      arch: 'x64',
+      exists: file => file === '/usr/local/bin/brew',
+      run: (command, args) => ({ status: args.at(-1) === '--prefix' ? 0 : 1, stdout: '/usr/local' }),
       start: () => spawn(process.execPath, ['-e', 'process.exitCode = 1']),
     });
     await assert.rejects(failing.install(), /Could not install gcc@15/);
-    const noBrew = new MacosCpp(temporary, { exists: () => false, run: () => ({ status: 1, stdout: '' }) });
+    const noBrew = new MacosCpp(temporary, { arch: 'arm64', exists: () => false, run: () => ({ status: 1, stdout: '' }) });
     await assert.rejects(noBrew.install(), /Could not download the Homebrew installer/);
   } finally {
     await rm(temporary, { recursive: true, force: true });
@@ -870,7 +878,7 @@ test('macOS bootstrap reuses an existing app without requiring code on PATH or H
   const temporary = await mkdtemp(join(tmpdir(), 'hatch-existing-editor-'));
   try {
     const source = (await readFile(join(repositoryRoot, 'scripts/bootstrap.sh'), 'utf8')).replace(/\r\n/g, '\n');
-    const body = source.slice(source.indexOf('activate_macos_homebrew() {'), source.indexOf('\ninstall_debian()'));
+    const body = source.slice(source.indexOf('install_macos_prerequisites() {'), source.indexOf('\ninstall_debian()'));
     const harness = join(temporary, 'test.sh');
     await writeFile(harness, `set -euo pipefail
 HOME="$(cd "$1" && pwd)"
@@ -887,8 +895,7 @@ install_macos
 test "$HATCH_CODE_BIN" = "$candidate"
 # If only Git is missing, install Git without reinstalling the existing editor.
 git_exists() { return 1; }
-command_exists() { test "$1" = brew; }
-brew() { test "$*" = 'install git'; }
+install_macos_prerequisites() { test "$*" = 'git'; }
 install_macos
 `);
     const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/')], { encoding: 'utf8' });
@@ -898,45 +905,51 @@ install_macos
   }
 });
 
-test('macOS Homebrew bootstrap resumes after installation and stops on failures', async t => {
-  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
-  if (spawnSync(bash, ['--version']).status !== 0) return t.skip('Bash unavailable');
-  const temporary = await mkdtemp(join(tmpdir(), 'hatch-homebrew-'));
-  try {
-    const source = (await readFile(join(repositoryRoot, 'scripts/bootstrap.sh'), 'utf8')).replace(/\r\n/g, '\n');
-    const body = source.slice(source.indexOf('activate_macos_homebrew() {'), source.indexOf('\ninstall_debian()'));
-    const harness = join(temporary, 'test.sh');
-    await writeFile(harness, `set -euo pipefail
-export HOME="$(cd "$1" && pwd)"
-${body}
-# Stub every external operation; never install real software.
-activate_macos_homebrew() { test -f "$HOME/brew-ready"; }
-curl() { printf 'touch "$HOME/brew-ready"'; }
-git_exists() { return 1; }
-command_exists() { return 1; }
-export HATCH_CODE_BIN="$HOME/existing-code"
-brew() { test "$*" = 'install git'; touch "$HOME/git-installed"; }
-install_macos
-test -f "$HOME/git-installed"
-# Repeat setup must reuse Homebrew without downloading again.
-curl() { return 99; }
-ensure_macos_homebrew
-rm "$HOME/brew-ready" "$HOME/git-installed"
-if install_macos; then exit 10; fi
-test ! -f "$HOME/git-installed"
-curl() { printf 'exit 42'; }
-if install_macos; then exit 11; fi
-test ! -f "$HOME/git-installed"
-# Successful installer exit without a usable brew must still stop setup.
-curl() { printf 'exit 0'; }
-if install_macos; then exit 12; fi
-test ! -f "$HOME/git-installed"
-`);
-    const result = spawnSync(bash, [harness.replace(/\\/g, '/'), temporary.replace(/\\/g, '/')], { encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stderr);
-  } finally {
-    await rm(temporary, { recursive: true, force: true });
+test('macOS selects native Homebrew on Intel, Apple Silicon and Rosetta', () => {
+  const intel = () => ({ status: 1 });
+  assert.equal(macArchitecture(intel, 'x64'), 'x64');
+  assert.equal(macArchitecture(intel, 'arm64'), 'arm64');
+  for (const key of ['sysctl.proc_translated', 'hw.optional.arm64']) {
+    const probe = (cmd, args) => ({ status: 0, stdout: args[1] === key ? '1\n' : '0\n' });
+    assert.equal(macArchitecture(probe, 'x64'), 'arm64');
   }
+  const missingIntel = new MacHomebrew({ arch: 'x64', exists: () => false, run: () => assert.fail('Unexpected installer') });
+  assert.throws(() => missingIntel.ensure(), /Intel Macs/);
+  const cpp = new MacosCpp('test-home', {
+    arch: 'arm64', exists: () => true,
+    run: (_, args) => ({ status: 0, stdout: args[0] === '-dumpmachine' ? 'x86_64-apple-darwin24' : '15.3.0' }),
+  });
+  assert.equal(cpp.ready(), false);
+  assert.equal(cpp.compiler(), undefined);
+});
+
+test('macOS installs native Homebrew alongside Intel, reuses it and stops on failures', () => {
+  let installed = false;
+  const calls = [];
+  const brew = new MacHomebrew({
+    arch: 'arm64',
+    exists: file => file === '/usr/local/bin/brew' || (installed && file === '/opt/homebrew/bin/brew'),
+    run(command, args, options) {
+      calls.push([command, ...args]);
+      if (command === '/usr/bin/curl') return { status: 0, stdout: 'installer' };
+      assert.equal(command, '/usr/bin/arch');
+      assert.deepEqual(args.slice(0, 2), ['-arm64', '/bin/bash']);
+      assert.ok(options.env.PATH.startsWith('/opt/homebrew/bin:'));
+      if (args[2] === '-c') installed = true;
+      else assert.equal(args[3], '/opt/homebrew/bin/brew');
+      return { status: 0, stdout: '/opt/homebrew\n' };
+    },
+  });
+  brew.ensure(['git', 'code']);
+  brew.ensure();
+  assert.equal(calls.filter(call => call.includes('installer')).length, 1);
+  assert.deepEqual(calls.filter(call => call.includes('install')).map(call => call.slice(5)),
+    [['install', 'git'], ['install', '--cask', 'visual-studio-code']]);
+  installed = false;
+  brew.run = cmd => ({ status: cmd === '/usr/bin/curl' ? 0 : 1, stdout: 'installer' });
+  assert.throws(() => brew.ensure(), /Homebrew installation failed/);
+  brew.run = () => ({ status: 0, stdout: '/usr/local' });
+  assert.throws(() => brew.ensure(), /Expected Homebrew at \/opt\/homebrew/);
 });
 
 test('registers the private command path once and removes only its own shell entry', async () => {

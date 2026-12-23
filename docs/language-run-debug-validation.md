@@ -2,6 +2,14 @@
 
 # Language run and debug validation
 
+Mac Homebrew selection — simulated on Windows with stubbed native tools.
+Native checks pending on Intel, Apple Silicon and Rosetta. Test an Intel
+brew first on PATH on Apple Silicon, both with and without /opt/homebrew.
+Confirm native installation or reuse, then check g++-15 -dumpmachine and
+Run, Ctrl+F5 and F5. On Intel confirm existing /usr/local reuse and the
+missing-prerequisite message without brew. Check a stale Intel GCC wrapper
+is replaced when reconfiguring C++ on Apple Silicon.
+
 Native uninstall check pending on each platform. Confirm the edition's
 timestamped logs disappear from the Desktop and home folder while logs
 for other editions remain.

@@ -2,6 +2,13 @@
 
 # Developer Handoff: Hatch Code
 
+The Mac prerequisite bootstrap and C++ installer share cli/lib/macos-homebrew.js.
+Apple Silicon uses /opt/homebrew through arch -arm64, including translated
+Node processes. Intel uses existing /usr/local Homebrew. The upstream macOS
+install script now rejects Intel. GCC 15 probes also check -dumpmachine to
+exclude stale wrappers targeting another architecture. Existing Homebrew
+permissions and repositories are left untouched.
+
 Uninstall removes timestamped regular log files matching the current release
 prefix in the default and resolved Desktop directories and home folder.
 Legacy Hatch-Install logs lack edition information and are preserved.
