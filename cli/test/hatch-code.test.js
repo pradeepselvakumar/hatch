@@ -15,7 +15,7 @@ import { SettingsSource } from '../lib/settings-source.js';
 import { runtimeProfileSettings } from '../lib/runtime-profile-settings.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
 import { downloadExtension, isRemoteExtensionUrl, validateExtensionConfiguration } from '../lib/extension-installer.js';
-import { hatchOwnedPaths, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
+import { hatchOwnedPaths, prepareMacUninstall, removeDesktopShortcuts, removeHatchFiles, scheduleWindowsCleanup, withoutPathEntry } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 test('GCC readiness rejects old compilers and probes the numeric GCC version', () => {
@@ -965,6 +965,38 @@ test('builds all three operating-system archives when target is omitted', async 
     assert.equal((built.stdout.match(/All-Targets-Test-README\.md/g) || []).length, 1);
   } finally {
     for (const output of outputs) await rm(output, { force: true });
+  }
+});
+
+test('macOS uninstall preserves the command while the profile is active or busy', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'hatch mac uninstall '));
+  try {
+    const data = join(home, 'vscode', 'user-data');
+    const storage = join(data, 'User', 'globalStorage');
+    const cli = join(home, 'npm', 'bin', 'bhcc-code');
+    await mkdir(storage, { recursive: true });
+    await mkdir(dirname(cli), { recursive: true });
+    await writeFile(cli, 'installed');
+    await writeFile(join(storage, 'agent-host.db'), 'busy');
+    const check = stdout => () => ({ status: 0, stdout });
+    for (const separator of [' ', '=']) {
+      const run = check(`Code Helper --user-data-dir${separator}${data} --other\n`);
+      await assert.rejects(prepareMacUninstall(home, 'bhcc-code', { run }), /Command\+Q.*bhcc-code uninstall/);
+      await stat(storage);
+    }
+    const run = check(`Code --user-data-dir=${data}-other\n`);
+    const remove = async (path, options) => {
+      assert.equal(path, join(home, 'vscode'));
+      assert.ok(options.maxRetries > 0);
+      throw Object.assign(new Error('busy'), { code: 'ENOTEMPTY' });
+    };
+    await assert.rejects(prepareMacUninstall(home, 'bhcc-code', { run, remove }), /bhcc-code uninstall again/);
+    assert.equal(await readFile(cli, 'utf8'), 'installed');
+    await prepareMacUninstall(home, 'bhcc-code', { run });
+    await assert.rejects(stat(data), { code: 'ENOENT' });
+    await stat(cli);
+  } finally {
+    await rm(home, { recursive: true, force: true });
   }
 });
 

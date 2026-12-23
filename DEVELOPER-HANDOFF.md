@@ -2,6 +2,11 @@
 
 # Developer Handoff: Hatch Code
 
+Packaged macOS uninstall checks for the private user-data directory in
+running editor arguments and retries busy profile removal before removing
+the shortcut, PATH entry or CLI. The private npm prefix is removed by the
+existing owned-path cleanup. Native macOS lifecycle validation is pending.
+
 The macOS desktop app now checks the enabled language list at launch and
 prepends the private GCC wrapper directory to the editor process PATH for
 C++ tasks. Reinstall to regenerate existing app bundles. Discovery also

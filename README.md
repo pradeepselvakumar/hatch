@@ -434,6 +434,10 @@ an actionable error instead of failing silently.
 
 ## Uninstall
 
+On macOS, save your work and quit the private editor with Command+Q.
+Run uninstall from a separate Terminal window. If the packaged command
+reports that the profile is busy, wait for the editor to exit and retry.
+
 ```bash
 hatch-code uninstall
 ```

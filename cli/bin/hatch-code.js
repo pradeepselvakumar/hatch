@@ -15,7 +15,7 @@ import { mergeRuntimeProfileSettings, runtimeProfileSettings } from '../lib/runt
 import { configureShellPath } from '../lib/shell-path.js';
 import { downloadExtension, isRemoteExtensionUrl, preserveOrphans, validateExtensionConfiguration, withDownloadedExtensions } from '../lib/extension-installer.js';
 import { languageSelectionPrompt, parseLanguageSelection } from '../lib/language-selection.js';
-import { removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
+import { prepareMacUninstall, removeDesktopShortcuts, removeHatchFiles, removeWindowsUserPath, scheduleWindowsCleanup } from '../lib/uninstall.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -534,8 +534,13 @@ async function uninstall() {
   const npmArguments = privateRuntime || installedApplication
     ? ['uninstall', '--global', '--prefix', join(hatchHome, 'npm'), '@hatch/code']
     : ['uninstall', '--global', '@hatch/code'];
-  const result = spawnCommand(npm, npmArguments, { stdio: 'inherit' });
-  if (result.error || result.status !== 0) throw new Error(`${productName} profile was not removed because its CLI could not be removed.`);
+  if (process.platform === 'darwin' && (privateRuntime || installedApplication)) {
+    // The entire private npm prefix is already included in removeHatchFiles.
+    await prepareMacUninstall(hatchHome, commandName);
+  } else {
+    const result = spawnCommand(npm, npmArguments, { stdio: 'inherit' });
+    if (result.error || result.status !== 0) throw new Error(`${productName} profile was not removed because its CLI could not be removed.`);
+  }
 
   await removeDesktopShortcuts({ productName });
   if (process.platform === 'win32') {

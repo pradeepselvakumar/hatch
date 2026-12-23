@@ -73,6 +73,29 @@ export function removeWindowsUserPath(entry) {
   if (result.error || result.status !== 0) throw new Error(`Could not remove the Hatch runtime from the user PATH. ${result.stderr || result.error?.message || ''}`.trim());
 }
 
+export async function prepareMacUninstall(hatchHome, commandName, { run = spawnSync, remove = rm } = {}) {
+  const profile = join(hatchHome, 'vscode');
+  const data = join(profile, 'user-data');
+  const result = run('/bin/ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (result.status !== 0) throw new Error('Could not check whether the private editor is running. Retry uninstall from Terminal.');
+  const retry = `Quit the private editor with Command+Q, then run ${commandName} uninstall again from Terminal.`;
+  for (const line of result.stdout.split('\n')) {
+    for (const separator of ['=', ' ']) {
+      const flag = '--user-data-dir' + separator + data;
+      if (line.endsWith(flag) || line.includes(flag + ' ')) {
+        throw new Error(`The private VS Code profile is still in use. ${retry}`);
+      }
+    }
+  }
+  // Finish profile cleanup while the command and its PATH entry still exist.
+  try {
+    await remove(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
+  } catch (error) {
+    if (!['ENOTEMPTY', 'EBUSY'].includes(error.code)) throw error;
+    throw new Error(`Could not finish removing the private VS Code profile. ${retry}`, { cause: error });
+  }
+}
+
 export async function removeHatchFiles(hatchHome) {
   for (const target of hatchOwnedPaths(hatchHome)) await rm(target, { recursive: true, force: true });
   try { await rmdir(hatchHome); }

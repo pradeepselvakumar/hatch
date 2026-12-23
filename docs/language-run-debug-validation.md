@@ -366,3 +366,11 @@ install the updated package with all languages, launch from Finder, and run
 an existing process task using `g++-15 -std=c++23 -g` without editing the
 workspace. Verify compilation, Run, Ctrl+F5 and F5 at a breakpoint. Repeat
 from the CLI after quitting the editor and record the compiler version.
+
+## macOS uninstall with an active editor
+
+Native check pending. Use a disposable installation and a separate Terminal.
+Try uninstall while the private editor is open. Verify that the command
+remains installed and the profile is intact. Quit with Command+Q and retry.
+Confirm removal of the private profile, shortcut and command, preserving
+unrelated files, workspaces and the system VS Code installation.
